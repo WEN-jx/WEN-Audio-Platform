@@ -1,0 +1,316 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using WEN.Audio.Contracts;
+using WEN.Audio.Events;
+using WEN.Audio.Security;
+using WEN.Audio.Tasks;
+using TaskStatus = WEN.Audio.Contracts.TaskStatus;
+
+namespace WEN.Audio.Protocol;
+
+/// <summary>JsonNode 取值辅助（JsonNode 无 GetString/GetInt64，统一走 GetValue&lt;T&gt;）。</summary>
+internal static class JsonNodeExt
+{
+    public static string? Str(this JsonNode? node) =>
+        node is null ? null : node.GetValue<string?>();
+
+    public static long? Int64(this JsonNode? node) =>
+        node is null ? null : node.GetValue<long?>();
+
+    public static JsonArray? Arr(this JsonNode? node) => node as JsonArray;
+
+    public static JsonObject? Obj(this JsonNode? node) => node as JsonObject;
+}
+
+/// <summary>
+/// JSON-RPC 方法分发：鉴权 → 反序列化参数 → 调用服务 → 序列化结果。
+/// 错误统一映射：PlatformException → 平台错误码；解析失败 → InvalidParams。
+/// </summary>
+public sealed class ProtocolHandler
+{
+    private readonly PlatformServices _services;
+    private readonly ApplicationRegistry _registry;
+    private readonly TaskManager _taskManager;
+    private readonly EventDispatcher _eventDispatcher;
+
+    public ProtocolHandler(
+        PlatformServices services,
+        ApplicationRegistry registry,
+        TaskManager taskManager,
+        EventDispatcher eventDispatcher)
+    {
+        _services = services;
+        _registry = registry;
+        _taskManager = taskManager;
+        _eventDispatcher = eventDispatcher;
+    }
+
+    public async Task<JsonRpcResponse> HandleAsync(JsonRpcRequest request, PipeConnection connection, CancellationToken ct)
+    {
+        try
+        {
+            var result = await DispatchAsync(request, connection, ct);
+            return JsonRpcResponse.Success(request.Id, result);
+        }
+        catch (PlatformException ex)
+        {
+            return JsonRpcResponse.Fail(request.Id, ex.Code, ex.Message, ex.ErrorData);
+        }
+        catch (JsonException ex)
+        {
+            return JsonRpcResponse.Fail(request.Id, ErrorCodes.InvalidParams, $"Invalid params: {ex.Message}");
+        }
+        catch (Exception ex)
+        {
+            // 不静默失败：记录并返回内部错误（结构化日志由 Host 提供）
+            Console.Error.WriteLine($"[Platform] Unhandled error in {request.Method}: {ex}");
+            return JsonRpcResponse.Fail(request.Id, ErrorCodes.InternalError, "Internal platform error.");
+        }
+    }
+
+    private async Task<JsonNode> DispatchAsync(JsonRpcRequest request, PipeConnection connection, CancellationToken ct)
+    {
+        var method = request.Method;
+
+        // 匿名方法
+        if (method == Methods.Ping)
+        {
+            return Node(new { ok = true, serverTime = DateTimeOffset.UtcNow });
+        }
+
+        if (method == Methods.GetPlatformInfo)
+        {
+            return Node(_services.GetPlatformInfo());
+        }
+
+        if (method == Methods.CheckCompatibility)
+        {
+            var req = Deserialize<CompatibilityRequest>(request.Params);
+            return Node(_services.CheckCompatibility(req.ClientProtocolVersion));
+        }
+
+        if (method == Methods.RegisterApplication)
+        {
+            var req = Deserialize<ApplicationRegistration>(request.Params);
+            var registered = await _registry.RegisterAsync(req, ct);
+            connection.ApplicationId = registered.ApplicationId;
+            return Node(new RegistrationResult
+            {
+                Token = registered.Token,
+                Platform = _services.GetPlatformInfo(),
+            });
+        }
+
+        // 以下方法需要令牌
+        var token = request.Params?["token"]?.Str();
+        var session = _registry.RequireSession(token);
+        AuthorizationService.Authorize(session, method);
+
+        return method switch
+        {
+            Methods.GetApplicationCapabilities => Node(await _services.GetApplicationCapabilitiesAsync()),
+            Methods.CreateAsset => Node(await _services.CreateAssetAsync(
+                session.ApplicationId, Deserialize<AssetDraft>(request.Params), ct)),
+            Methods.GetAsset => Node(await RequireAssetAsync(GetAssetId(request.Params), ct)),
+            Methods.ResolveAsset => Node(await RequireResolvedAsync(GetAssetId(request.Params), ct)),
+            Methods.SearchAssets => Node(await _services.SearchAssetsAsync(
+                Deserialize<AssetSearchQuery>(request.Params), ct)),
+            Methods.GetAssetRelationships => Node(await _services.GetRelationshipsAsync(
+                GetAssetId(request.Params), ct)),
+            Methods.GetAssetLocation => Node(await RequireResolvedAsync(GetAssetId(request.Params), ct)),
+            Methods.UpdateAssetLocation => await HandleUpdateAssetLocation(session, request, ct),
+            Methods.UpdateMetadata => Node(await _services.UpdateMetadataAsync(
+                session.ApplicationId, GetAssetId(request.Params),
+                Deserialize<AssetMetadata>(request.Params?["metadata"]),
+                DeserializeOrNull<UserMetadata>(request.Params?["user"]),
+                request.Params?["idempotencyKey"]?.Str(), ct)),
+            Methods.CreateAssetVersion => Node(await HandleCreateAssetVersion(session, request, ct)),
+            Methods.PublishAsset => Node(await HandlePublishAsset(session, request, ct)),
+            Methods.SubscribeEvents => await HandleSubscribeAsync(session, connection, request, ct),
+            Methods.AcknowledgeEvent => await HandleAcknowledgeAsync(session, request, ct),
+
+            Methods.CreateTask => Node(await _taskManager.CreateAsync(
+                session.ApplicationId, Deserialize<TaskCreateRequest>(request.Params), ct)),
+            Methods.AcceptTask => Node(await _taskManager.AcceptAsync(
+                session.ApplicationId, GetTaskId(request.Params), ct)),
+            Methods.UpdateTaskStatus => Node(await _taskManager.UpdateStatusAsync(
+                session.ApplicationId, GetTaskId(request.Params),
+                Enum.Parse<TaskStatus>(request.Params?["status"]?.Str() ?? throw PlatformException.Param("status required")),
+                request.Params?["waitingReason"]?.Str(), ct)),
+            Methods.CompleteTask => await HandleCompleteTask(session, request, ct),
+            Methods.FailTask => Node(await _taskManager.FailAsync(                session.ApplicationId, GetTaskId(request.Params),
+                Deserialize<TaskError>(request.Params?["error"]), ct)),
+            Methods.CancelTask => Node(await _taskManager.CancelAsync(
+                session.ApplicationId, GetTaskId(request.Params),
+                request.Params?["reason"]?.Str(), ct)),
+            Methods.GetTaskResult => Node(await RequireTaskAsync(GetTaskId(request.Params), ct)),
+            Methods.ListPendingTasks => Node(await _taskManager.ListPendingAsync(session.ApplicationId, ct)),
+
+            Methods.ReportOperation => await HandleReportOperation(session, request, ct),
+            _ => throw new PlatformException(ErrorCodes.MethodNotFound, $"Unknown method '{method}'."),
+        };
+    }
+
+    private async Task<JsonNode> HandleSubscribeAsync(
+        ApplicationSession session, PipeConnection connection, JsonRpcRequest request, CancellationToken ct)
+    {
+        connection.IsSubscribed = true;
+        _eventDispatcher.Subscribe(connection.ConnectionId, new EventSubscription
+        {
+            ApplicationId = session.ApplicationId,
+            Deliver = envelope =>
+            {
+                var notification = new JsonRpcNotification
+                {
+                    Method = NotificationMethods.PlatformEvent,
+                    Params = JsonNode.Parse(JsonSerializer.Serialize(envelope, JsonDefaults.Wire))!.AsObject(),
+                };
+                return connection.SendAsync(JsonSerializer.Serialize(notification, JsonDefaults.Wire), ct);
+            },
+        });
+
+        // 补拉断线期间事件（至少一次）
+        var missed = await _eventDispatcher.GetMissedAsync(session.ApplicationId, ct);
+        foreach (var envelope in missed)
+        {
+            var notification = new JsonRpcNotification
+            {
+                Method = NotificationMethods.PlatformEvent,
+                Params = JsonNode.Parse(JsonSerializer.Serialize(envelope, JsonDefaults.Wire))!.AsObject(),
+            };
+            await connection.SendAsync(JsonSerializer.Serialize(notification, JsonDefaults.Wire), ct);
+        }
+
+        var lastDelivered = missed.Count > 0 ? missed[^1].Sequence : await _eventDispatcher.GetCursorAsync(session.ApplicationId, ct);
+        return Node(new { subscribed = true, applicationId = session.ApplicationId, lastDeliveredSequence = lastDelivered });
+    }
+
+    private async Task<JsonNode> HandleAcknowledgeAsync(
+        ApplicationSession session, JsonRpcRequest request, CancellationToken ct)
+    {
+        var sequence = request.Params?["sequence"]?.Int64()
+            ?? throw PlatformException.Param("sequence required");
+        await _eventDispatcher.AcknowledgeAsync(session.ApplicationId, sequence, ct);
+        return Node(new { acknowledged = true, sequence });
+    }
+
+    private async Task<JsonNode> HandleCompleteTask(
+        ApplicationSession session, JsonRpcRequest request, CancellationToken ct)
+    {
+        var result = Deserialize<TaskResult>(request.Params?["result"]);
+        var idempotencyKey = request.Params?["idempotencyKey"]?.Str();
+        var (task, _) = await _taskManager.CompleteAsync(
+            session.ApplicationId, GetTaskId(request.Params), result, idempotencyKey, ct);
+        return Node(task);
+    }
+
+    private async Task<JsonNode> HandleUpdateAssetLocation(
+        ApplicationSession session, JsonRpcRequest request, CancellationToken ct)
+    {
+        var asset = await _services.UpdateAssetLocationAsync(
+            session.ApplicationId,
+            GetAssetId(request.Params),
+            request.Params?["newPath"]?.Str() ?? throw PlatformException.Param("newPath required"),
+            request.Params?["oldPath"]?.Str(),
+            request.Params?["operationId"]?.Str(),
+            ct);
+        return Node(asset);
+    }
+
+    private async Task<JsonNode> HandleCreateAssetVersion(
+        ApplicationSession session, JsonRpcRequest request, CancellationToken ct)
+    {
+        var asset = await _services.CreateAssetVersionAsync(
+            session.ApplicationId,
+            GetAssetId(request.Params),
+            Enum.Parse<VersionChangeReason>(request.Params?["reason"]?.Str() ?? nameof(VersionChangeReason.MetadataChanged)),
+            request.Params?["contentHash"]?.Str(),
+            request.Params?["processingParameters"] as JsonObject,
+            request.Params?["processingTool"]?.Str(),
+            AssetId.TryParse(request.Params?["sourceAssetId"]?.Str(), out var src) ? src : null,
+            request.Params?["operationId"]?.Str(),
+            request.Params?["taskId"]?.Str(),
+            ct);
+        return Node(asset);
+    }
+
+    private async Task<JsonNode> HandlePublishAsset(
+        ApplicationSession session, JsonRpcRequest request, CancellationToken ct)
+    {
+        var asset = await _services.PublishAssetAsync(
+            session.ApplicationId,
+            request.Params?["path"]?.Str() ?? throw PlatformException.Param("path required"),
+            GetAssetId(request.Params),
+            request.Params?["contentHash"]?.Str(),
+            request.Params?["displayName"]?.Str(),
+            request.Params?["tool"]?.Str(),
+            request.Params?["parameters"] as JsonObject,
+            request.Params?["taskId"]?.Str(),
+            ct);
+        return Node(asset);
+    }
+
+    private async Task<JsonNode> HandleReportOperation(
+        ApplicationSession session, JsonRpcRequest request, CancellationToken ct)
+    {
+        // 完成分支（operationId 存在 → CompleteOperation）必须先于开始分支判定：
+        // CompleteOperation 只发送 operationId/status/details，不含 operationType。
+        if (request.Params?["operationId"]?.Str() is { } existingOperationId)
+        {
+            var status = Enum.Parse<OperationStatus>(
+                request.Params?["status"]?.Str() ?? nameof(OperationStatus.Completed));
+            await _services.CompleteOperationAsync(
+                session.ApplicationId, existingOperationId, status,
+                request.Params?["details"] as JsonObject, ct);
+            return Node(new { operationId = existingOperationId });
+        }
+
+        var type = Enum.Parse<OperationType>(
+            request.Params?["operationType"]?.Str() ?? throw PlatformException.Param("operationType required"));
+        var assetIds = (request.Params?["assetIds"] as JsonArray)?
+            .Select(e => AssetId.Parse(e?.Str() ?? string.Empty)).ToList() ?? [];
+        var taskId = request.Params?["taskId"]?.Str();
+        var batchId = request.Params?["batchId"]?.Str();
+
+        var operationId = await _services.ReportOperationStartedAsync(
+            session.ApplicationId, type, assetIds, taskId, batchId, ct);
+        return Node(new { operationId });
+    }
+
+    // ---------------- 参数解析助手 ----------------
+
+    private async Task<Asset> RequireAssetAsync(AssetId assetId, CancellationToken ct) =>
+        await _services.GetAssetAsync(assetId, ct)
+        ?? throw PlatformException.AssetNotFound(assetId) as Exception;
+
+    private async Task<AssetLocationResolveResult> RequireResolvedAsync(AssetId assetId, CancellationToken ct) =>
+        await _services.ResolveAssetAsync(assetId, ct)
+        ?? throw PlatformException.AssetNotFound(assetId) as Exception;
+
+    private async Task<TaskRecord> RequireTaskAsync(string taskId, CancellationToken ct) =>
+        await _taskManager.GetAsync(taskId, ct)
+        ?? throw PlatformException.TaskNotFound(taskId) as Exception;
+
+    private static AssetId GetAssetId(JsonObject? parameters) =>
+        AssetId.Parse(parameters?["assetId"]?.Str()
+            ?? throw PlatformException.Param("assetId required"));
+
+    private static string GetTaskId(JsonObject? parameters) =>
+        parameters?["taskId"]?.Str()
+        ?? throw PlatformException.Param("taskId required");
+
+    private static T Deserialize<T>(JsonNode? node) =>
+        node.Deserialize<T>(JsonDefaults.Wire)
+        ?? throw PlatformException.Param($"Missing required payload for {typeof(T).Name}.");
+
+    private static T? DeserializeOrNull<T>(JsonNode? node) =>
+        node is null ? default : node.Deserialize<T>(JsonDefaults.Wire);
+
+    private static JsonNode Node<T>(T value) =>
+        JsonNode.Parse(JsonSerializer.Serialize(value, JsonDefaults.Wire))!;
+}
+
+public sealed record CompatibilityRequest
+{
+    public required string ClientProtocolVersion { get; init; }
+}

@@ -1,0 +1,22 @@
+{
+  "tool": "EventSimulator",
+  "ok": true,
+  "results": [
+    {
+      "scenario": "duplicate-idempotency",
+      "ok": true
+    },
+    {
+      "scenario": "consumer-offline",
+      "ok": true
+    },
+    {
+      "scenario": "event-loop-guard",
+      "ok": true
+    },
+    {
+      "scenario": "out-of-order-ack",
+      "ok": true
+    }
+  ]
+}

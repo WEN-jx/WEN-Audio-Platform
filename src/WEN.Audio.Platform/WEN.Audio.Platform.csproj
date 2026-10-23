@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <AssemblyName>WEN.Audio.Platform.Host</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\WEN.Audio.Contracts\WEN.Audio.Contracts.csproj" />
+    <ProjectReference Include="..\WEN.Audio.Storage\WEN.Audio.Storage.csproj" />
+    <ProjectReference Include="..\WEN.Audio.Security\WEN.Audio.Security.csproj" />
+    <ProjectReference Include="..\WEN.Audio.Events\WEN.Audio.Events.csproj" />
+    <ProjectReference Include="..\WEN.Audio.Tasks\WEN.Audio.Tasks.csproj" />
+    <ProjectReference Include="..\WEN.Audio.Protocol\WEN.Audio.Protocol.csproj" />
+  </ItemGroup>
+</Project>

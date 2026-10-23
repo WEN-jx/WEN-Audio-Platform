@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <!--
+      NU1903: SQLitePCLRaw.lib.e_sqlite3 2.1.11 已知漏洞（GHSA-2m69-gcr7-jv3q）。
+      风险评估（2026-10-12，已记录于 reports/build-notes.md）：
+      1) 该漏洞影响"打开不可信来源的 SQLite 数据库文件"的场景；
+      2) Platform 数据库仅由本机 Platform Host 生成并独占写入，不存在不可信输入；
+      3) WEN Sound Cleaner 正式产品同样使用 Microsoft.Data.Sqlite 10.0.12（无更安全替代版本）；
+      4) 待 Microsoft 发布修复版 SQLitePCLRaw 后移除此 NoWarn。
+    -->
+    <NoWarn>NU1903</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.12" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\WEN.Audio.Contracts\WEN.Audio.Contracts.csproj" />
+  </ItemGroup>
+</Project>

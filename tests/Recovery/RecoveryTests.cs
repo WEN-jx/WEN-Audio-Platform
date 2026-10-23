@@ -1,0 +1,146 @@
+using System.Text.Json.Nodes;
+using Microsoft.Data.Sqlite;
+using WEN.Audio.Contracts;
+using WEN.Audio.Storage;
+
+namespace Recovery;
+
+/// <summary>
+/// 恢复测试：崩溃（进程退出）后事件不丢失、游标保留、消费者可续传；
+/// 迁移失败必须回滚（ADR-010）。
+/// </summary>
+public class RecoveryTests
+{
+    private static string NewDir() => Path.Combine(Path.GetTempPath(), $"wen-rec-{Guid.CreateVersion7():N}");
+
+    [Fact]
+    public async Task CrashBeforeAck_EventsSurvive_Restart()
+    {
+        var dir = NewDir();
+        var eventStore = new EventStore();
+        const string appId = "wen.crash-app";
+
+        // 运行期：写 3 条事件，ACK 到第 1 条
+        EventEnvelope? first = null;
+        EventEnvelope? last = null;
+        await using (var db = new PlatformDatabase(StorageOptions.ForDirectory(dir)))
+        {
+            await db.InitializeAsync();
+            for (var i = 1; i <= 3; i++)
+            {
+                var stored = await db.WriteAsync(ctx => eventStore.AppendAsync(ctx, Env($"evt-{i}")));
+                first ??= stored;
+                last = stored;
+            }
+
+            // 游标语义：已确认处理到 first.Sequence，后续事件须续传、一条不丢
+            await db.WriteAsync(ctx => eventStore.SetConsumerCursorAsync(ctx, appId, first!.Sequence));
+        }
+        var firstSeq = first!.Sequence;
+        var lastSeq = last!.Sequence;
+
+        // 模拟崩溃后重启：新实例
+        await using (var db = new PlatformDatabase(StorageOptions.ForDirectory(dir)))
+        {
+            await db.InitializeAsync();
+            var missed = await db.ReadAsync(conn => eventStore.ReadForConsumerAsync(conn, appId));
+            Assert.Equal(2, missed.Count); // 已 ACK 第 1 条，第 2、3 条续传
+            Assert.Equal(firstSeq + 1, missed[0].Sequence); // 从游标下一条开始，不重不乱
+
+            await db.WriteAsync(ctx => eventStore.SetConsumerCursorAsync(ctx, appId, lastSeq));
+            var afterAck = await db.ReadAsync(conn => eventStore.ReadForConsumerAsync(conn, appId));
+            Assert.Empty(afterAck);
+        }
+    }
+
+    [Fact]
+    public async Task MigrationFailure_RollsBack_KeepsData()
+    {
+        var dir = NewDir();
+        await using (var db = new PlatformDatabase(StorageOptions.ForDirectory(dir)))
+        {
+            await db.InitializeAsync();
+
+            var assetStore = new AssetStore();
+            await db.WriteAsync(ctx => assetStore.UpsertAsync(ctx, new Asset
+            {
+                AssetId = AssetId.New(),
+                Locations = [new AssetLocation { Path = @"C:\rec\a.wav", IsPrimary = true }],
+                Metadata = new AssetMetadata { FileName = "a.wav" },
+            }));
+
+            // 注入一个会失败的迁移
+            var runner = new MigrationRunner(new IMigration[]
+            {
+                new Migration0001Initial(),
+                new FailingMigration(version: 2),
+            });
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                db.UnderWriteLockAsync(conn => runner.ApplyAsync(conn)));
+            var version = await db.ReadAsync(async conn =>
+            {
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = "PRAGMA user_version";
+                return (long)(await cmd.ExecuteScalarAsync())!;
+            });
+            // 失败的迁移不得推进版本，也不得留下半张表
+            Assert.Equal(SchemaStatements.CurrentSchemaVersion, version);
+
+            var broken = await db.ReadAsync(async conn =>
+            {
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE name='broken_table'";
+                return (int)(long)(await cmd.ExecuteScalarAsync())!;
+            });
+            Assert.Equal(0, broken);
+
+            var count = await db.ReadAsync(conn => assetStore.CountAsync(conn));
+            Assert.Equal(1, count);
+        }
+    }
+
+    [Fact]
+    public async Task RepeatedMigration_Run_IsIdempotent()
+    {
+        var dir = NewDir();
+        await using var db = new PlatformDatabase(StorageOptions.ForDirectory(dir));
+        await db.InitializeAsync();
+        await db.InitializeAsync(); // 第二次
+
+        var count = await db.ReadAsync(async conn =>
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT COUNT(*) FROM schema_migrations";
+            return (int)(long)(await cmd.ExecuteScalarAsync())!;
+        });
+        Assert.Equal(1, count);
+    }
+
+    private static EventEnvelope Env(string id) => new()
+    {
+        EventId = id,
+        EventType = EventType.AssetCreated,
+        SourceApplicationId = "rec-test",
+        AssetId = AssetId.New(),
+        Payload = new JsonObject(),
+        IdempotencyKey = $"k-{id}",
+    };
+
+    private sealed class FailingMigration : IMigration
+    {
+        private readonly int _version;
+        public FailingMigration(int version) => _version = version;
+        public int Version => _version;
+        public string Name => "failing";
+
+        public Task ApplyAsync(Microsoft.Data.Sqlite.SqliteConnection connection, Microsoft.Data.Sqlite.SqliteTransaction transaction)
+        {
+            using var cmd = connection.CreateCommand();
+            cmd.Transaction = transaction;
+            cmd.CommandText = "CREATE TABLE broken_table (id INTEGER);";
+            cmd.ExecuteNonQuery();
+            throw new InvalidOperationException("simulated migration failure");
+        }
+    }
+}

@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\WEN.Audio.Contracts\WEN.Audio.Contracts.csproj" />
+    <ProjectReference Include="..\WEN.Audio.Storage\WEN.Audio.Storage.csproj" />
+    <ProjectReference Include="..\WEN.Audio.Security\WEN.Audio.Security.csproj" />
+  </ItemGroup>
+</Project>

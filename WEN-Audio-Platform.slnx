@@ -1,0 +1,33 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/WEN.Audio.Contracts/WEN.Audio.Contracts.csproj" />
+    <Project Path="src/WEN.Audio.Storage/WEN.Audio.Storage.csproj" />
+    <Project Path="src/WEN.Audio.Security/WEN.Audio.Security.csproj" />
+    <Project Path="src/WEN.Audio.Events/WEN.Audio.Events.csproj" />
+    <Project Path="src/WEN.Audio.Tasks/WEN.Audio.Tasks.csproj" />
+    <Project Path="src/WEN.Audio.Protocol/WEN.Audio.Protocol.csproj" />
+    <Project Path="src/WEN.Audio.Platform/WEN.Audio.Platform.csproj" />
+    <Project Path="src/WEN.Audio.SDK/WEN.Audio.SDK.csproj" />
+  </Folder>
+  <Folder Name="/fixtures/">
+    <Project Path="fixtures/WEN.Audio.Fixtures/WEN.Audio.Fixtures.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/EventSimulator/EventSimulator.csproj" />
+    <Project Path="tools/MockCleaner/MockCleaner.csproj" />
+    <Project Path="tools/MockLibrary/MockLibrary.csproj" />
+    <Project Path="tools/ThirdPartyClient/ThirdPartyClient.csproj" />
+    <Project Path="tools/TestRunner/TestRunner.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Unit/Unit.csproj" />
+    <Project Path="tests/Integration/Integration.csproj" />
+    <Project Path="tests/Contract/Contract.csproj" />
+    <Project Path="tests/Compatibility/Compatibility.csproj" />
+    <Project Path="tests/Migration/Migration.csproj" />
+    <Project Path="tests/Concurrency/Concurrency.csproj" />
+    <Project Path="tests/Recovery/Recovery.csproj" />
+    <Project Path="tests/Security/Security.csproj" />
+    <Project Path="tests/Performance/Performance.csproj" />
+  </Folder>
+</Solution>

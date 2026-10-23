@@ -1,0 +1,278 @@
+{
+  "tool": "MockLibrary",
+  "ok": true,
+  "checks": [
+    {
+      "check": "connect_and_register",
+      "ok": true,
+      "detail": "1.0"
+    },
+    {
+      "check": "fixture_files_found",
+      "ok": true,
+      "detail": "files=9"
+    },
+    {
+      "check": "assets_created",
+      "ok": true,
+      "detail": "assets=9"
+    },
+    {
+      "check": "same_content_different_asset_id",
+      "ok": true
+    },
+    {
+      "check": "same_content_same_content_id",
+      "ok": true,
+      "detail": "sha256:931f8486f0173befca7245a838ded640b1c5c647be387fed5d4425539025b061"
+    },
+    {
+      "check": "same_name_different_content_id",
+      "ok": true
+    },
+    {
+      "check": "rename_keeps_asset_id",
+      "ok": true
+    },
+    {
+      "check": "rename_keeps_content_id",
+      "ok": true
+    },
+    {
+      "check": "rename_new_path_registered",
+      "ok": true
+    },
+    {
+      "check": "user_metadata_recorded",
+      "ok": true
+    },
+    {
+      "check": "task_created",
+      "ok": true,
+      "detail": "01a15f40-07eb-7301-a844-69c9d287b045"
+    },
+    {
+      "check": "task_completed_event_received",
+      "ok": true,
+      "detail": "39"
+    },
+    {
+      "check": "task_result_counts",
+      "ok": true,
+      "detail": "ok=8 fail=0 skip=1"
+    },
+    {
+      "check": "task_status_completed",
+      "ok": true,
+      "detail": "Completed"
+    },
+    {
+      "check": "asset_ids_unchanged",
+      "ok": true
+    },
+    {
+      "check": "paths_under_organized_root",
+      "ok": true
+    },
+    {
+      "check": "user_metadata_preserved",
+      "ok": true
+    },
+    {
+      "check": "physical_files_exist",
+      "ok": true,
+      "detail": "8"
+    },
+    {
+      "check": "events_not_lost",
+      "ok": true
+    },
+    {
+      "check": "events_no_unhandled_duplicates",
+      "ok": true
+    },
+    {
+      "check": "search_works",
+      "ok": true,
+      "detail": "total=1"
+    }
+  ],
+  "taskId": "01a15f40-07eb-7301-a844-69c9d287b045",
+  "events": [
+    {
+      "sequence": 1,
+      "type": "AssetCreated",
+      "assetId": "01a15f40-0757-785c-8886-a8b469eefd8a"
+    },
+    {
+      "sequence": 2,
+      "type": "AssetCreated",
+      "assetId": "01a15f40-07aa-79b2-98a2-225fd3e880d4"
+    },
+    {
+      "sequence": 3,
+      "type": "AssetCreated",
+      "assetId": "01a15f40-07ac-71ab-a8d7-a350da9e91e9"
+    },
+    {
+      "sequence": 4,
+      "type": "AssetCreated",
+      "assetId": "01a15f40-07ae-740e-ac23-df9db8bb400a"
+    },
+    {
+      "sequence": 5,
+      "type": "AssetCreated",
+      "assetId": "01a15f40-07b0-74a4-9c35-5ae54c806e2a"
+    },
+    {
+      "sequence": 6,
+      "type": "AssetCreated",
+      "assetId": "01a15f40-07b2-7160-ac62-65b63d09cd73"
+    },
+    {
+      "sequence": 7,
+      "type": "AssetCreated",
+      "assetId": "01a15f40-07b3-72ef-999b-919412143c39"
+    },
+    {
+      "sequence": 8,
+      "type": "AssetCreated",
+      "assetId": "01a15f40-07b5-7651-9343-f9e85e93fcc5"
+    },
+    {
+      "sequence": 9,
+      "type": "AssetCreated",
+      "assetId": "01a15f40-07b7-7be9-963f-12d35d9d0eb7"
+    },
+    {
+      "sequence": 10,
+      "type": "AssetMoved",
+      "assetId": "01a15f40-07ac-71ab-a8d7-a350da9e91e9"
+    },
+    {
+      "sequence": 11,
+      "type": "AssetMetadataChanged",
+      "assetId": "01a15f40-07ac-71ab-a8d7-a350da9e91e9"
+    },
+    {
+      "sequence": 12,
+      "type": "TaskCreated"
+    },
+    {
+      "sequence": 13,
+      "type": "TaskAccepted"
+    },
+    {
+      "sequence": 14,
+      "type": "TaskCreated"
+    },
+    {
+      "sequence": 15,
+      "type": "OperationStarted"
+    },
+    {
+      "sequence": 16,
+      "type": "AssetMoved",
+      "assetId": "01a15f40-0757-785c-8886-a8b469eefd8a"
+    },
+    {
+      "sequence": 17,
+      "type": "OperationCompleted"
+    },
+    {
+      "sequence": 18,
+      "type": "OperationStarted"
+    },
+    {
+      "sequence": 19,
+      "type": "AssetMoved",
+      "assetId": "01a15f40-07aa-79b2-98a2-225fd3e880d4"
+    },
+    {
+      "sequence": 20,
+      "type": "OperationCompleted"
+    },
+    {
+      "sequence": 21,
+      "type": "OperationStarted"
+    },
+    {
+      "sequence": 22,
+      "type": "AssetMoved",
+      "assetId": "01a15f40-07ae-740e-ac23-df9db8bb400a"
+    },
+    {
+      "sequence": 23,
+      "type": "OperationCompleted"
+    },
+    {
+      "sequence": 24,
+      "type": "OperationStarted"
+    },
+    {
+      "sequence": 25,
+      "type": "AssetMoved",
+      "assetId": "01a15f40-07b0-74a4-9c35-5ae54c806e2a"
+    },
+    {
+      "sequence": 26,
+      "type": "OperationCompleted"
+    },
+    {
+      "sequence": 27,
+      "type": "OperationStarted"
+    },
+    {
+      "sequence": 28,
+      "type": "AssetMoved",
+      "assetId": "01a15f40-07b2-7160-ac62-65b63d09cd73"
+    },
+    {
+      "sequence": 29,
+      "type": "OperationCompleted"
+    },
+    {
+      "sequence": 30,
+      "type": "OperationStarted"
+    },
+    {
+      "sequence": 31,
+      "type": "AssetMoved",
+      "assetId": "01a15f40-07b3-72ef-999b-919412143c39"
+    },
+    {
+      "sequence": 32,
+      "type": "OperationCompleted"
+    },
+    {
+      "sequence": 33,
+      "type": "OperationStarted"
+    },
+    {
+      "sequence": 34,
+      "type": "AssetMoved",
+      "assetId": "01a15f40-07b7-7be9-963f-12d35d9d0eb7"
+    },
+    {
+      "sequence": 35,
+      "type": "OperationCompleted"
+    },
+    {
+      "sequence": 36,
+      "type": "OperationStarted"
+    },
+    {
+      "sequence": 37,
+      "type": "AssetMoved",
+      "assetId": "01a15f40-07ac-71ab-a8d7-a350da9e91e9"
+    },
+    {
+      "sequence": 38,
+      "type": "OperationCompleted"
+    },
+    {
+      "sequence": 39,
+      "type": "TaskCompleted"
+    }
+  ]
+}

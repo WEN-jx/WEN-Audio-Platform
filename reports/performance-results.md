@@ -1,0 +1,29 @@
+- 2026-10-12 22:12 AssetCreate: 2000 assets (with event) in 1214 ms = 1647/s
+- 2026-10-12 22:12 EventAppend: 5000 events in 223 ms = 22357/s
+- 2026-10-12 22:12 SearchLatency: avg 1.46 ms/query over 2000 assets (50 queries)
+- 2026-10-12 22:12 AssetCreate: 2000 assets (with event) in 1052 ms = 1900/s
+- 2026-10-12 22:13 EventAppend: 5000 events in 162 ms = 30701/s
+- 2026-10-12 22:50 SearchLatency: avg 1.36 ms/query over 2000 assets (50 queries)
+- 2026-10-12 22:50 AssetCreate: 2000 assets (with event) in 1023 ms = 1955/s
+- 2026-10-12 22:50 EventAppend: 5000 events in 146 ms = 34020/s
+- 2026-10-12 23:04 SearchLatency: avg 1.62 ms/query over 2000 assets (50 queries)
+- 2026-10-12 23:04 AssetCreate: 2000 assets (with event) in 1104 ms = 1811/s
+- 2026-10-12 23:04 EventAppend: 5000 events in 327 ms = 15247/s
+- 2026-10-13 01:22 SearchLatency: avg 1.50 ms/query over 2000 assets (50 queries)
+- 2026-10-13 01:22 AssetCreate: 2000 assets (with event) in 1112 ms = 1798/s
+- 2026-10-13 01:22 EventAppend: 5000 events in 252 ms = 19816/s
+- 2026-10-13 14:23 SearchLatency: avg 1.06 ms/query over 2000 assets (50 queries)
+- 2026-10-13 14:23 AssetCreate: 2000 assets (with event) in 971 ms = 2059/s
+- 2026-10-13 14:23 EventAppend: 5000 events in 144 ms = 34517/s
+- 2026-10-13 14:26 SearchLatency: avg 1.74 ms/query over 2000 assets (50 queries)
+- 2026-10-13 14:26 AssetCreate: 2000 assets (with event) in 1162 ms = 1721/s
+- 2026-10-13 14:26 EventAppend: 5000 events in 201 ms = 24769/s
+- 2026-10-13 14:35 SearchLatency: avg 1.12 ms/query over 2000 assets (50 queries)
+- 2026-10-13 14:35 AssetCreate: 2000 assets (with event) in 994 ms = 2011/s
+- 2026-10-13 14:35 EventAppend: 5000 events in 146 ms = 34183/s
+- 2026-10-22 00:15 SearchLatency: avg 1.24 ms/query over 2000 assets (50 queries)
+- 2026-10-22 00:15 AssetCreate: 2000 assets (with event) in 1055 ms = 1895/s
+- 2026-10-22 00:15 EventAppend: 5000 events in 281 ms = 17733/s
+- 2026-10-23 15:04 SearchLatency: avg 1.08 ms/query over 2000 assets (50 queries)
+- 2026-10-23 15:05 AssetCreate: 2000 assets (with event) in 989 ms = 2021/s
+- 2026-10-23 15:05 EventAppend: 5000 events in 300 ms = 16613/s

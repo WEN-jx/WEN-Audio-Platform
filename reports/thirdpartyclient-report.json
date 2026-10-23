@@ -1,0 +1,38 @@
+{
+  "tool": "ThirdPartyClient",
+  "ok": true,
+  "checks": [
+    {
+      "check": "register_as_third_party",
+      "ok": true
+    },
+    {
+      "check": "get_platform_info",
+      "ok": true,
+      "protocolVersion": "1.0"
+    },
+    {
+      "check": "list_applications",
+      "ok": true,
+      "count": 6
+    },
+    {
+      "check": "search_assets",
+      "ok": true,
+      "total": 1
+    },
+    {
+      "check": "resolve_asset",
+      "ok": true,
+      "path": "E:\\Temp\\wen-platform-e2e-20261022-001631\\fixture-library-organized\\wav\\door-close-confirmed.wav"
+    },
+    {
+      "check": "capability_boundary_enforced",
+      "ok": true
+    },
+    {
+      "check": "token_boundary_enforced",
+      "ok": true
+    }
+  ]
+}
