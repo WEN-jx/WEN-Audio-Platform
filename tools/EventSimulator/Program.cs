@@ -76,7 +76,6 @@ public static class Program
             ContentHash = new string('a', 64),
         });
 
-        var changed = 0;
         var first = await client.UpdateMetadataAsync(asset.AssetId,
             metadata: new AssetMetadata { Description = "first" },
             user: null, idempotencyKey: "sim-key-1");

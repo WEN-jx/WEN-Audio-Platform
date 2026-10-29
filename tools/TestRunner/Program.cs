@@ -60,6 +60,7 @@ public static class Program
             var mockCleanerReport = Path.Combine(testRoot, "mock-cleaner-report.json");
             var simulatorReport = Path.Combine(testRoot, "event-simulator-report.json");
             var thirdPartyReport = Path.Combine(testRoot, "thirdparty-report.json");
+            var audioBusReport = Path.Combine(testRoot, "mock-audio-bus-report.json");
 
             // 3. MockLibrary（扫描→确认→重命名→建任务→等待结果→验证）
             var libraryTask = RunToolAsync("MockLibrary.exe", $"--host=\"{hostExe}\" --root=\"{fixtureRoot}\" --report=\"{mockLibraryReport}\"");
@@ -80,6 +81,11 @@ public static class Program
             var tpExit = await RunToolAsync("ThirdPartyClient.exe",
                 $"--host=\"{hostExe}\" --search=door --report=\"{thirdPartyReport}\"");
             results.Add(("ThirdPartyClient", tpExit, thirdPartyReport));
+
+            // 7. MockAudioBus：v1.1 通用接口（领域事件 + 领域任务，无 Sound Asset ID）
+            var audioBusExit = await RunToolAsync("MockAudioBus.exe",
+                $"--host=\"{hostExe}\" --report=\"{audioBusReport}\"");
+            results.Add(("MockAudioBus", audioBusExit, audioBusReport));
         }
         finally
         {
@@ -95,7 +101,7 @@ public static class Program
         var allOk = results.All(r => r.ExitCode == 0);
         var report = new List<string>
         {
-            "# WEN Audio Platform 1.0 · 测试运行报告",
+            "# WEN Audio Platform 1.1 · 测试运行报告",
             "",
             $"- 运行时间：{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}",
             $"- 测试根目录：{testRoot}",

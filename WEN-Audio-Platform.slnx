@@ -16,6 +16,7 @@
     <Project Path="tools/EventSimulator/EventSimulator.csproj" />
     <Project Path="tools/MockCleaner/MockCleaner.csproj" />
     <Project Path="tools/MockLibrary/MockLibrary.csproj" />
+    <Project Path="tools/MockAudioBus/MockAudioBus.csproj" />
     <Project Path="tools/ThirdPartyClient/ThirdPartyClient.csproj" />
     <Project Path="tools/TestRunner/TestRunner.csproj" />
   </Folder>
