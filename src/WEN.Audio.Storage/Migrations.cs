@@ -48,17 +48,49 @@ public sealed class Migration0002ApplicationDocument : IMigration
     }
 }
 
-/// <summary>迁移执行器：按版本顺序应用；失败自动回滚并保留备份。</summary>
+/// <summary>v1.2 迁移：公共文件身份映射（asset_file_map）与事件投递失败记录。</summary>
+public sealed class Migration0003AssetFileMap : IMigration
+{
+    public int Version => 3;
+    public string Name => "asset-file-map-and-delivery-tracking-v1";
+
+    public Task ApplyAsync(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        foreach (var ddl in SchemaStatements.AssetFileMapTables)
+        {
+            using var cmd = connection.CreateCommand();
+            cmd.Transaction = transaction;
+            cmd.CommandText = ddl;
+            cmd.ExecuteNonQuery();
+        }
+
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>迁移执行器：按版本顺序应用；迁移前强制备份，失败回滚且原库不受损。</summary>
 public sealed class MigrationRunner
 {
     private readonly IEnumerable<IMigration> _migrations;
+    private readonly MigrationBackupPolicy _backupPolicy;
 
-    public MigrationRunner(IEnumerable<IMigration>? migrations = null)
+    public MigrationRunner(
+        IEnumerable<IMigration>? migrations = null,
+        MigrationBackupPolicy? backupPolicy = null)
     {
-        _migrations = migrations ?? [new Migration0001Initial(), new Migration0002ApplicationDocument()];
+        _migrations = migrations ??
+        [
+            new Migration0001Initial(),
+            new Migration0002ApplicationDocument(),
+            new Migration0003AssetFileMap(),
+        ];
+        _backupPolicy = backupPolicy ?? MigrationBackupPolicy.Default;
     }
 
     public static MigrationRunner Default => new();
+
+    /// <summary>最近一次迁移前备份文件路径（无备份时为 null），供 Host 日志与诊断展示。</summary>
+    public string? LastBackupPath { get; private set; }
 
     public async Task ApplyAsync(SqliteConnection connection)
     {
@@ -67,6 +99,22 @@ public sealed class MigrationRunner
             .Where(m => !applied.Contains(m.Version))
             .OrderBy(m => m.Version)
             .ToList();
+
+        if (pending.Count == 0)
+        {
+            await SyncUserVersionAsync(connection);
+            return;
+        }
+
+        // 迁移前备份：仅当库里已有本项目的历史迁移记录（即真实存量库）才需要。
+        // 全新库没有可丢失的数据，备份只会制造噪音文件。
+        LastBackupPath = null;
+        if (applied.Count > 0)
+        {
+            LastBackupPath = _backupPolicy.Enabled
+                ? await CreateVerifiedBackupAsync(connection, pending[^1].Version)
+                : null;
+        }
 
         foreach (var migration in pending)
         {
@@ -86,20 +134,115 @@ public sealed class MigrationRunner
 
                 tx.Commit();
             }
-            catch
+            catch (Exception ex)
             {
-                tx.Rollback();
-                throw;
+                try
+                {
+                    tx.Rollback();
+                }
+                catch (InvalidOperationException)
+                {
+                    // 连接已断开时 Rollback 可能抛异常；原始失败原因更重要，不要覆盖。
+                }
+
+                throw new MigrationFailedException(migration, LastBackupPath, ex);
             }
         }
 
+        await SyncUserVersionAsync(connection);
+
+        if (LastBackupPath is not null)
+        {
+            _backupPolicy.PruneOldBackups(Path.GetDirectoryName(LastBackupPath)!);
+        }
+    }
+
+    /// <summary>
+    /// 迁移前备份，并验证备份可用（完整性检查 + 迁移表版本一致）。
+    /// 备份失败即中止迁移——宁可不升级，也不能在没有退路的情况下改结构。
+    /// </summary>
+    private async Task<string> CreateVerifiedBackupAsync(SqliteConnection connection, int targetVersion)
+    {
+        var directory = _backupPolicy.ResolveDirectory(connection);
+        Directory.CreateDirectory(directory);
+
+        var stamp = DateTimeOffset.UtcNow.ToString("yyyyMMdd-HHmmss");
+        var target = Path.Combine(directory, $"platform-pre-v{targetVersion}-{stamp}.db");
+        if (File.Exists(target))
+        {
+            target = Path.Combine(directory, $"platform-pre-v{targetVersion}-{stamp}-{Guid.NewGuid():N}.db");
+        }
+
+        try
+        {
+            await using var backup = new SqliteConnection(
+                new SqliteConnectionStringBuilder
+                {
+                    DataSource = target,
+                    Mode = SqliteOpenMode.ReadWriteCreate,
+                }.ToString());
+            await backup.OpenAsync();
+            connection.BackupDatabase(backup);
+        }
+        catch (Exception ex)
+        {
+            throw new MigrationBackupException(target, ex);
+        }
+
+        await VerifyBackupAsync(target, connection);
+        return target;
+    }
+
+    private static async Task VerifyBackupAsync(string backupPath, SqliteConnection source)
+    {
+        await using var backup = new SqliteConnection(
+            new SqliteConnectionStringBuilder { DataSource = backupPath, Mode = SqliteOpenMode.ReadOnly }.ToString());
+        await backup.OpenAsync();
+
+        using (var check = backup.CreateCommand())
+        {
+            check.CommandText = "PRAGMA integrity_check;";
+            var result = Convert.ToString(await check.ExecuteScalarAsync());
+            if (!string.Equals(result, "ok", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new MigrationBackupException(backupPath,
+                    new InvalidDataException($"Backup integrity check failed: {result}"));
+            }
+        }
+
+        // 迁移表行数必须与原库一致，否则备份是"空壳"。
+        var sourceRows = await CountMigrationsAsync(source);
+        var backupRows = await CountMigrationsAsync(backup);
+        if (sourceRows != backupRows)
+        {
+            throw new MigrationBackupException(backupPath,
+                new InvalidDataException(
+                    $"Backup schema_migrations mismatch (source={sourceRows}, backup={backupRows})."));
+        }
+    }
+
+    private static async Task<long> CountMigrationsAsync(SqliteConnection connection)
+    {
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText =
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='schema_migrations'";
+        if (await cmd.ExecuteScalarAsync() is null or DBNull)
+        {
+            return 0;
+        }
+
+        using var count = connection.CreateCommand();
+        count.CommandText = "SELECT COUNT(*) FROM schema_migrations";
+        return Convert.ToInt64(await count.ExecuteScalarAsync());
+    }
+
+    private async Task SyncUserVersionAsync(SqliteConnection connection)
+    {
         // user_version 与最高迁移版本对齐（Cleaner 也使用该约定）
         var maxVersion = _migrations.Max(m => m.Version);
-        using (var cmd = connection.CreateCommand())
-        {
-            cmd.CommandText = $"PRAGMA user_version = {maxVersion};";
-            cmd.ExecuteNonQuery();
-        }
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = $"PRAGMA user_version = {maxVersion};";
+        await cmd.ExecuteNonQueryAsync();
     }
 
     private static async Task<HashSet<int>> GetAppliedVersionsAsync(SqliteConnection connection)

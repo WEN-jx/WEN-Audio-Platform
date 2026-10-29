@@ -69,16 +69,23 @@ public class RecoveryTests
                 Metadata = new AssetMetadata { FileName = "a.wav" },
             }));
 
-            // 注入一个会失败的迁移
+            // 注入一个会失败的迁移：版本号取"当前版本 + 1"，保证它一定处于待应用状态
+            // （写死数字会在每次提升 Schema 版本后静默失效）
             var runner = new MigrationRunner(new IMigration[]
             {
                 new Migration0001Initial(),
                 new Migration0002ApplicationDocument(),
-                new FailingMigration(version: 3),
+                new Migration0003AssetFileMap(),
+                new FailingMigration(version: SchemaStatements.CurrentSchemaVersion + 1),
             });
 
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            // v1.2 起迁移失败会包装成 MigrationFailedException（携带备份路径），
+            // 原始失败原因保留在 InnerException，便于定位。
+            var failure = await Assert.ThrowsAsync<MigrationFailedException>(() =>
                 db.UnderWriteLockAsync(conn => runner.ApplyAsync(conn)));
+            Assert.IsType<InvalidOperationException>(failure.InnerException);
+            Assert.False(string.IsNullOrWhiteSpace(failure.BackupPath));
+            Assert.True(File.Exists(failure.BackupPath));
             var version = await db.ReadAsync(async conn =>
             {
                 using var cmd = conn.CreateCommand();
@@ -115,7 +122,7 @@ public class RecoveryTests
             cmd.CommandText = "SELECT COUNT(*) FROM schema_migrations";
             return (int)(long)(await cmd.ExecuteScalarAsync())!;
         });
-        Assert.Equal(2, count);
+        Assert.Equal(SchemaStatements.CurrentSchemaVersion, count);
     }
 
     private static EventEnvelope Env(string id) => new()

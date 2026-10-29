@@ -55,7 +55,7 @@ public class MigrationTests : IDisposable
             cmd.CommandText = "SELECT COUNT(*) FROM schema_migrations";
             return (int)(long)(await cmd.ExecuteScalarAsync())!;
         });
-        Assert.Equal(2, count);
+        Assert.Equal(SchemaStatements.CurrentSchemaVersion, count);
 
         await _db.UnderWriteLockAsync(conn => MigrationRunner.Default.ApplyAsync(conn));
 
@@ -65,7 +65,7 @@ public class MigrationTests : IDisposable
             cmd.CommandText = "SELECT COUNT(*) FROM schema_migrations";
             return (int)(long)(await cmd.ExecuteScalarAsync())!;
         });
-        Assert.Equal(2, count2);
+        Assert.Equal(SchemaStatements.CurrentSchemaVersion, count2);
     }
 
     [Fact]
