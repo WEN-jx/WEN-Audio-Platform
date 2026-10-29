@@ -3,10 +3,10 @@ using Microsoft.Data.Sqlite;
 
 namespace WEN.Audio.Storage;
 
-/// <summary>Schema DDL（v1）。</summary>
+/// <summary>Schema DDL（v1）。v3 起新增的表见 <see cref="AssetFileMapTables"/>。</summary>
 public static class SchemaStatements
 {
-    public const int CurrentSchemaVersion = 2;
+    public const int CurrentSchemaVersion = 3;
 
     public static readonly string[] InitialTables =
     [
@@ -148,6 +148,54 @@ public static class SchemaStatements
             batch_id     TEXT    NULL,
             document     TEXT    NOT NULL
         );
+        """,
+    ];
+
+    /// <summary>
+    /// v3（ADR-012 / ADR-013）：公共文件身份映射 + 事件投递失败记录。
+    /// asset_file_map 是映射表，不是"公共 files 表"——它不复制应用的文件清单，
+    /// 只保存 Platform 侧分配的身份（FileId / LocationId）与资产、路径的对应关系。
+    /// 应用现有数据库表结构一律不动。
+    /// </summary>
+    public static readonly string[] AssetFileMapTables =
+    [
+        """
+        CREATE TABLE IF NOT EXISTS asset_file_map (
+            location_id  TEXT    PRIMARY KEY,
+            file_id      TEXT    NOT NULL,
+            asset_id     TEXT    NOT NULL,
+            path         TEXT    NOT NULL COLLATE NOCASE,
+            state        INTEGER NOT NULL,
+            content_hash TEXT    NULL,
+            file_size    INTEGER NULL,
+            created_at   TEXT    NOT NULL,
+            updated_at   TEXT    NOT NULL
+        );
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS ix_afm_file ON asset_file_map(file_id);
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS ix_afm_asset ON asset_file_map(asset_id);
+        """,
+        // 同一条路径在同一时刻只能有一个"当前绑定"，历史行不受限。
+        """
+        CREATE UNIQUE INDEX IF NOT EXISTS ux_afm_active_path
+            ON asset_file_map(path) WHERE state = 0;
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS event_delivery_failures (
+            event_id        TEXT    NOT NULL,
+            application_id  TEXT    NOT NULL,
+            attempts        INTEGER NOT NULL,
+            last_error      TEXT    NOT NULL,
+            first_failed_at TEXT    NOT NULL,
+            last_failed_at  TEXT    NOT NULL,
+            PRIMARY KEY (event_id, application_id)
+        );
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS ix_edf_app ON event_delivery_failures(application_id);
         """,
     ];
 }
