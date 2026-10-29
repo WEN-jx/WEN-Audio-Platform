@@ -94,6 +94,9 @@ public enum ApplicationKind
     VideoEditor = 4,
     ThirdParty = 5,
     Tool = 6,
+
+    /// <summary>Windows 音频设备/会话/路由控制器（v1.1）。</summary>
+    AudioBus = 7,
 }
 
 /// <summary>应用能力发现（宪法 8.4）。</summary>
@@ -140,6 +143,9 @@ public enum TaskType
     RestoreAsset = 4,
     MetadataUpdate = 5,
     Custom = 99,
+
+    /// <summary>v1.1 通用领域任务；具体语义由 TaskName 定义（如 audio-bus.capture-snapshot）。</summary>
+    DomainTask = 100,
 }
 
 public enum OperationStatus
@@ -185,6 +191,9 @@ public enum EventType
     TaskCompleted = 16,
     TaskFailed = 17,
     TaskCancelled = 18,
+
+    /// <summary>v1.1 通用领域事件；具体语义由 EventName + Domain + Subject 定义。</summary>
+    DomainEvent = 100,
 }
 
 /// <summary>客户端连接状态（用于 UI 规范，宪法第十二部分）。</summary>

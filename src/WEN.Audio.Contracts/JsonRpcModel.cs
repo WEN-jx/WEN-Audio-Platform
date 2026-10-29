@@ -76,6 +76,10 @@ public static class Methods
     public const string GetPlatformInfo = "GetPlatformInfo";
     public const string CheckCompatibility = "CheckCompatibility";
     public const string GetApplicationCapabilities = "GetApplicationCapabilities";
+    public const string ListApplications = "ListApplications";
+
+    // v1.1 通用域接口
+    public const string PublishDomainEvent = "PublishDomainEvent";
 
     public const string GetAsset = "GetAsset";
     public const string ResolveAsset = "ResolveAsset";
@@ -155,6 +159,9 @@ public static class ErrorCodes
     // 限流
     public const int RateLimited = -32050;
 
+    // 通用域事件/任务（v1.1）
+    public const int EventLoopDetected = -32060;
+
     public static string NameOf(int code) => code switch
     {
         ParseError => "PARSE_ERROR",
@@ -183,6 +190,7 @@ public static class ErrorCodes
         MigrationInProgress => "MIGRATION_IN_PROGRESS",
         StorageUnavailable => "STORAGE_UNAVAILABLE",
         RateLimited => "RATE_LIMITED",
+        EventLoopDetected => "EVENT_LOOP_DETECTED",
         _ => "UNKNOWN",
     };
 }
