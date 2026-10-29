@@ -9,7 +9,7 @@
     {
       "check": "get_platform_info",
       "ok": true,
-      "protocolVersion": "1.0"
+      "protocolVersion": "1.1"
     },
     {
       "check": "list_applications",
@@ -24,7 +24,7 @@
     {
       "check": "resolve_asset",
       "ok": true,
-      "path": "E:\\Temp\\wen-platform-e2e-20261022-001631\\fixture-library-organized\\wav\\door-close-confirmed.wav"
+      "path": "E:\\Temp\\wen-platform-e2e-20261023-152751\\fixture-library-organized\\wav\\door-close-confirmed.wav"
     },
     {
       "check": "capability_boundary_enforced",

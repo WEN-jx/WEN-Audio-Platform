@@ -1,0 +1,86 @@
+{
+  "tool": "MockAudioBus",
+  "appId": "wen.audio-bus.mock.01a167a8c48370148965448bbc4e51be",
+  "protocol": "1.1",
+  "mock": true,
+  "note": "Mock verified only; real WEN Audio Bus integration is still pending.",
+  "passed": 15,
+  "failed": 0,
+  "checks": [
+    {
+      "check": "connect_and_register",
+      "ok": true,
+      "detail": "protocol=1.1, app=wen.audio-bus.mock.01a167a8c48370148965448bbc4e51be"
+    },
+    {
+      "check": "no_asset_capability_required",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "domain_declared",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "application_discoverable",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "discover_domain",
+      "ok": true,
+      "detail": "wen.audio.bus"
+    },
+    {
+      "check": "discover_declarations",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "domain_event_published",
+      "ok": true,
+      "detail": "sequence=53, eventId=01a167a8-c4fb-7873-bdac-f943adf6f759"
+    },
+    {
+      "check": "domain_event_delivered",
+      "ok": true,
+      "detail": "audio-bus.device-added"
+    },
+    {
+      "check": "domain_event_idempotent",
+      "ok": true,
+      "detail": "sequence=53"
+    },
+    {
+      "check": "domain_task_created",
+      "ok": true,
+      "detail": "task=01a167a8-c508-782c-88cf-62ebbcfeb200"
+    },
+    {
+      "check": "domain_task_pending",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "domain_task_accepted",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "domain_task_running",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "check": "domain_task_completed",
+      "ok": true,
+      "detail": "output=snapshot-01a167a8c48370148965448bbc4e51be"
+    },
+    {
+      "check": "domain_task_reload",
+      "ok": true,
+      "detail": "status=Completed"
+    }
+  ]
+}

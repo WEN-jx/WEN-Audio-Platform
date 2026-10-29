@@ -27,3 +27,15 @@
 - 2026-10-23 15:04 SearchLatency: avg 1.08 ms/query over 2000 assets (50 queries)
 - 2026-10-23 15:05 AssetCreate: 2000 assets (with event) in 989 ms = 2021/s
 - 2026-10-23 15:05 EventAppend: 5000 events in 300 ms = 16613/s
+- 2026-10-23 15:17 SearchLatency: avg 1.46 ms/query over 2000 assets (50 queries)
+- 2026-10-23 15:17 AssetCreate: 2000 assets (with event) in 1166 ms = 1714/s
+- 2026-10-23 15:17 EventAppend: 5000 events in 293 ms = 17058/s
+- 2026-10-23 15:19 SearchLatency: avg 1.96 ms/query over 2000 assets (50 queries)
+- 2026-10-23 15:19 AssetCreate: 2000 assets (with event) in 1252 ms = 1597/s
+- 2026-10-23 15:19 EventAppend: 5000 events in 269 ms = 18529/s
+- 2026-10-23 15:21 SearchLatency: avg 2.80 ms/query over 2000 assets (50 queries)
+- 2026-10-23 15:21 AssetCreate: 2000 assets (with event) in 1233 ms = 1622/s
+- 2026-10-23 15:21 EventAppend: 5000 events in 268 ms = 18594/s
+- 2026-10-23 15:27 SearchLatency: avg 1.80 ms/query over 2000 assets (50 queries)
+- 2026-10-23 15:27 AssetCreate: 2000 assets (with event) in 1308 ms = 1529/s
+- 2026-10-23 15:27 EventAppend: 5000 events in 343 ms = 14557/s

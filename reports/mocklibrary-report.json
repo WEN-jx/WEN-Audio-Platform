@@ -5,7 +5,7 @@
     {
       "check": "connect_and_register",
       "ok": true,
-      "detail": "1.0"
+      "detail": "1.1"
     },
     {
       "check": "fixture_files_found",
@@ -49,7 +49,7 @@
     {
       "check": "task_created",
       "ok": true,
-      "detail": "01a15f40-07eb-7301-a844-69c9d287b045"
+      "detail": "01a167a8-bd81-70b8-99e0-cc5d457a4555"
     },
     {
       "check": "task_completed_event_received",
@@ -97,62 +97,62 @@
       "detail": "total=1"
     }
   ],
-  "taskId": "01a15f40-07eb-7301-a844-69c9d287b045",
+  "taskId": "01a167a8-bd81-70b8-99e0-cc5d457a4555",
   "events": [
     {
       "sequence": 1,
       "type": "AssetCreated",
-      "assetId": "01a15f40-0757-785c-8886-a8b469eefd8a"
+      "assetId": "01a167a8-bcfb-721c-bd4a-2e480571d4b3"
     },
     {
       "sequence": 2,
       "type": "AssetCreated",
-      "assetId": "01a15f40-07aa-79b2-98a2-225fd3e880d4"
+      "assetId": "01a167a8-bd48-76e1-bc87-547916993972"
     },
     {
       "sequence": 3,
       "type": "AssetCreated",
-      "assetId": "01a15f40-07ac-71ab-a8d7-a350da9e91e9"
+      "assetId": "01a167a8-bd4a-7026-841f-5dd6388f535f"
     },
     {
       "sequence": 4,
       "type": "AssetCreated",
-      "assetId": "01a15f40-07ae-740e-ac23-df9db8bb400a"
+      "assetId": "01a167a8-bd4b-787e-ae72-17cb20dc45c0"
     },
     {
       "sequence": 5,
       "type": "AssetCreated",
-      "assetId": "01a15f40-07b0-74a4-9c35-5ae54c806e2a"
+      "assetId": "01a167a8-bd4d-7f43-a298-22e96a5f32b5"
     },
     {
       "sequence": 6,
       "type": "AssetCreated",
-      "assetId": "01a15f40-07b2-7160-ac62-65b63d09cd73"
+      "assetId": "01a167a8-bd4e-7872-816d-a13f0646e59d"
     },
     {
       "sequence": 7,
       "type": "AssetCreated",
-      "assetId": "01a15f40-07b3-72ef-999b-919412143c39"
+      "assetId": "01a167a8-bd4f-7144-a6ec-eb149d6c42e7"
     },
     {
       "sequence": 8,
       "type": "AssetCreated",
-      "assetId": "01a15f40-07b5-7651-9343-f9e85e93fcc5"
+      "assetId": "01a167a8-bd51-7a31-9843-6f70f64ac91e"
     },
     {
       "sequence": 9,
       "type": "AssetCreated",
-      "assetId": "01a15f40-07b7-7be9-963f-12d35d9d0eb7"
+      "assetId": "01a167a8-bd52-7d3d-8af4-24c4b7ca94b8"
     },
     {
       "sequence": 10,
       "type": "AssetMoved",
-      "assetId": "01a15f40-07ac-71ab-a8d7-a350da9e91e9"
+      "assetId": "01a167a8-bd4a-7026-841f-5dd6388f535f"
     },
     {
       "sequence": 11,
       "type": "AssetMetadataChanged",
-      "assetId": "01a15f40-07ac-71ab-a8d7-a350da9e91e9"
+      "assetId": "01a167a8-bd4a-7026-841f-5dd6388f535f"
     },
     {
       "sequence": 12,
@@ -173,7 +173,7 @@
     {
       "sequence": 16,
       "type": "AssetMoved",
-      "assetId": "01a15f40-0757-785c-8886-a8b469eefd8a"
+      "assetId": "01a167a8-bcfb-721c-bd4a-2e480571d4b3"
     },
     {
       "sequence": 17,
@@ -186,7 +186,7 @@
     {
       "sequence": 19,
       "type": "AssetMoved",
-      "assetId": "01a15f40-07aa-79b2-98a2-225fd3e880d4"
+      "assetId": "01a167a8-bd48-76e1-bc87-547916993972"
     },
     {
       "sequence": 20,
@@ -199,7 +199,7 @@
     {
       "sequence": 22,
       "type": "AssetMoved",
-      "assetId": "01a15f40-07ae-740e-ac23-df9db8bb400a"
+      "assetId": "01a167a8-bd4b-787e-ae72-17cb20dc45c0"
     },
     {
       "sequence": 23,
@@ -212,7 +212,7 @@
     {
       "sequence": 25,
       "type": "AssetMoved",
-      "assetId": "01a15f40-07b0-74a4-9c35-5ae54c806e2a"
+      "assetId": "01a167a8-bd4d-7f43-a298-22e96a5f32b5"
     },
     {
       "sequence": 26,
@@ -225,7 +225,7 @@
     {
       "sequence": 28,
       "type": "AssetMoved",
-      "assetId": "01a15f40-07b2-7160-ac62-65b63d09cd73"
+      "assetId": "01a167a8-bd4e-7872-816d-a13f0646e59d"
     },
     {
       "sequence": 29,
@@ -238,7 +238,7 @@
     {
       "sequence": 31,
       "type": "AssetMoved",
-      "assetId": "01a15f40-07b3-72ef-999b-919412143c39"
+      "assetId": "01a167a8-bd4f-7144-a6ec-eb149d6c42e7"
     },
     {
       "sequence": 32,
@@ -251,7 +251,7 @@
     {
       "sequence": 34,
       "type": "AssetMoved",
-      "assetId": "01a15f40-07b7-7be9-963f-12d35d9d0eb7"
+      "assetId": "01a167a8-bd52-7d3d-8af4-24c4b7ca94b8"
     },
     {
       "sequence": 35,
@@ -264,7 +264,7 @@
     {
       "sequence": 37,
       "type": "AssetMoved",
-      "assetId": "01a15f40-07ac-71ab-a8d7-a350da9e91e9"
+      "assetId": "01a167a8-bd4a-7026-841f-5dd6388f535f"
     },
     {
       "sequence": 38,
