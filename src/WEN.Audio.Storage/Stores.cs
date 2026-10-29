@@ -177,13 +177,14 @@ public sealed class ApplicationStore
         using var cmd = ctx.Connection.CreateCommand();
         cmd.Transaction = ctx.Transaction;
         cmd.CommandText = """
-            INSERT INTO applications (application_id, display_name, version, kind, capabilities, registered_at, last_seen)
-            VALUES ($id, $name, $ver, $kind, $caps, $t, $t)
+            INSERT INTO applications (application_id, display_name, version, kind, capabilities, document, registered_at, last_seen)
+            VALUES ($id, $name, $ver, $kind, $caps, $doc, $t, $t)
             ON CONFLICT(application_id) DO UPDATE SET
                 display_name = excluded.display_name,
                 version = excluded.version,
                 kind = excluded.kind,
                 capabilities = excluded.capabilities,
+                document = excluded.document,
                 last_seen = excluded.last_seen
             """;
         cmd.Parameters.AddWithValue("$id", registration.ApplicationId);
@@ -191,6 +192,7 @@ public sealed class ApplicationStore
         cmd.Parameters.AddWithValue("$ver", registration.Version);
         cmd.Parameters.AddWithValue("$kind", (int)registration.Kind);
         cmd.Parameters.AddWithValue("$caps", JsonSerializer.Serialize(registration.Capabilities, Json));
+        cmd.Parameters.AddWithValue("$doc", JsonSerializer.Serialize(registration, Json));
         cmd.Parameters.AddWithValue("$t", DateTimeOffset.UtcNow.ToString("O"));
         await cmd.ExecuteNonQueryAsync();
     }
@@ -211,22 +213,14 @@ public sealed class ApplicationStore
     {
         using var cmd = connection.CreateCommand();
         cmd.CommandText = """
-            SELECT application_id, display_name, version, kind, capabilities
+            SELECT application_id, display_name, version, kind, capabilities, document
             FROM applications ORDER BY application_id
             """;
         var result = new List<ApplicationCapabilities>();
         using var reader = await cmd.ExecuteReaderAsync();
         while (await reader.ReadAsync())
         {
-            var caps = JsonSerializer.Deserialize<List<Capability>>(reader.GetString(4), Json) ?? [];
-            result.Add(new ApplicationCapabilities
-            {
-                ApplicationId = reader.GetString(0),
-                DisplayName = reader.GetString(1),
-                Version = reader.GetString(2),
-                Kind = (ApplicationKind)reader.GetInt32(3),
-                Capabilities = caps,
-            });
+            result.Add(ReadDescriptor(reader));
         }
 
         return result;
@@ -236,7 +230,7 @@ public sealed class ApplicationStore
     {
         using var cmd = connection.CreateCommand();
         cmd.CommandText = """
-            SELECT application_id, display_name, version, kind, capabilities
+            SELECT application_id, display_name, version, kind, capabilities, document
             FROM applications WHERE application_id = $a
             """;
         cmd.Parameters.AddWithValue("$a", applicationId);
@@ -246,13 +240,51 @@ public sealed class ApplicationStore
             return null;
         }
 
-        var caps = JsonSerializer.Deserialize<List<Capability>>(reader.GetString(4), Json) ?? [];
+        return ReadDescriptor(reader);
+    }
+
+    private static ApplicationCapabilities ReadDescriptor(SqliteDataReader reader)
+    {
+        var applicationId = reader.GetString(0);
+        var displayName = reader.GetString(1);
+        var version = reader.GetString(2);
+        var kind = (ApplicationKind)reader.GetInt32(3);
+        var capabilitiesJson = reader.GetString(4);
+        var document = reader.IsDBNull(5) ? null : reader.GetString(5);
+
+        if (!string.IsNullOrWhiteSpace(document))
+        {
+            try
+            {
+                var registration = JsonSerializer.Deserialize<ApplicationRegistration>(document, Json);
+                if (registration is not null)
+                {
+                    return new ApplicationCapabilities
+                    {
+                        ApplicationId = registration.ApplicationId,
+                        DisplayName = registration.DisplayName,
+                        Version = registration.Version,
+                        Kind = registration.Kind,
+                        Capabilities = registration.Capabilities,
+                        ProtocolVersion = registration.ProtocolVersion,
+                        Domains = registration.Domains,
+                        CapabilityDeclarations = registration.CapabilityDeclarations,
+                    };
+                }
+            }
+            catch (JsonException)
+            {
+                // 旧/损坏文档不得让整个应用列表不可用；回退到 v1.0 列。
+            }
+        }
+
+        var caps = JsonSerializer.Deserialize<List<Capability>>(capabilitiesJson, Json) ?? [];
         return new ApplicationCapabilities
         {
-            ApplicationId = reader.GetString(0),
-            DisplayName = reader.GetString(1),
-            Version = reader.GetString(2),
-            Kind = (ApplicationKind)reader.GetInt32(3),
+            ApplicationId = applicationId,
+            DisplayName = displayName,
+            Version = version,
+            Kind = kind,
             Capabilities = caps,
         };
     }

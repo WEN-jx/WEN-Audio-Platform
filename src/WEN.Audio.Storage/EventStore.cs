@@ -60,6 +60,34 @@ public sealed class EventStore
         return await cmd.ExecuteScalarAsync() is not null;
     }
 
+    /// <summary>
+    /// 按应用 + 事件幂等键读取既有事件（通用事件重复发布时返回原事件，不重复追加）。
+    /// 幂等键按应用隔离，避免不同应用使用相同业务键时互相串事件。
+    /// </summary>
+    public async Task<EventEnvelope?> GetByIdempotencyKeyAsync(
+        SqliteConnection connection, string sourceApplicationId, string key,
+        SqliteTransaction? transaction = null)
+    {
+        using var cmd = connection.CreateCommand();
+        cmd.Transaction = transaction;
+        cmd.CommandText = """
+            SELECT sequence, document FROM events
+            WHERE source_app = $app AND idempotency_key = $k
+            ORDER BY sequence
+            LIMIT 1
+            """;
+        cmd.Parameters.AddWithValue("$app", sourceApplicationId);
+        cmd.Parameters.AddWithValue("$k", key);
+        using var reader = await cmd.ExecuteReaderAsync();
+        if (!await reader.ReadAsync())
+        {
+            return null;
+        }
+
+        var envelope = JsonSerializer.Deserialize<EventEnvelope>(reader.GetString(1), Json);
+        return envelope is null ? null : envelope with { Sequence = reader.GetInt64(0) };
+    }
+
     public async Task RecordIdempotencyKeyAsync(WriteContext ctx, string key, string kind, string? result = null)
     {
         using var cmd = ctx.Connection.CreateCommand();

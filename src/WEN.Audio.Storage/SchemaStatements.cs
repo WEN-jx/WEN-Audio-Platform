@@ -6,7 +6,7 @@ namespace WEN.Audio.Storage;
 /// <summary>Schema DDL（v1）。</summary>
 public static class SchemaStatements
 {
-    public const int CurrentSchemaVersion = 1;
+    public const int CurrentSchemaVersion = 2;
 
     public static readonly string[] InitialTables =
     [

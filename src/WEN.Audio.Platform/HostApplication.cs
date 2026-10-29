@@ -50,7 +50,7 @@ public sealed class HostApplication : IAsyncDisposable
         _registry = new ApplicationRegistry(_database);
         _dispatcher = new EventDispatcher(_database);
         _services = new PlatformServices(_database, _registry, _dispatcher);
-        _services.HostVersion = typeof(HostApplication).Assembly.GetName().Version?.ToString() ?? "1.0.0";
+        _services.HostVersion = typeof(HostApplication).Assembly.GetName().Version?.ToString() ?? "1.1.0";
         _taskManager = new TaskManager(_database, _dispatcher);
         _handler = new ProtocolHandler(_services, _registry, _taskManager, _dispatcher);
         _pipeServer = new PipeServer(PipeNames.V1, _handler, _dispatcher, _log);

@@ -15,6 +15,15 @@ public sealed class ApplicationSession
     public required string ApplicationId { get; init; }
     public required ApplicationKind Kind { get; init; }
     public required IReadOnlyList<Capability> Capabilities { get; init; }
+
+    /// <summary>v1.1 可扩展能力声明。</summary>
+    public IReadOnlyList<CapabilityDeclaration> CapabilityDeclarations { get; init; } = [];
+
+    /// <summary>v1.1 应用声明域。</summary>
+    public IReadOnlyList<DomainDeclaration> Domains { get; init; } = [];
+
+    public string? ProtocolVersion { get; init; }
+
     public DateTimeOffset RegisteredAt { get; init; } = DateTimeOffset.UtcNow;
 }
 
@@ -47,6 +56,9 @@ public sealed class ApplicationRegistry
             ApplicationId = registration.ApplicationId,
             Kind = registration.Kind,
             Capabilities = registration.Capabilities,
+            CapabilityDeclarations = registration.CapabilityDeclarations,
+            Domains = registration.Domains,
+            ProtocolVersion = registration.ProtocolVersion,
         };
 
         _sessions[session.Token] = session;
@@ -108,25 +120,56 @@ public static class AuthorizationService
         [Methods.ReportOperation] = [Capability.Organize, Capability.AssetManagement, Capability.Scan, Capability.Hash, Capability.Move, Capability.Rename, Capability.Restore],
     };
 
+    /// <summary>
+    /// v1.1 可扩展能力声明授权表。与 v1.0 枚举表按“或”合并：
+    /// 新域应用无需为了创建任务/发布事件而声明旧资产能力。
+    /// </summary>
+    private static readonly Dictionary<string, string[]> DeclarationRequirements = new(StringComparer.Ordinal)
+    {
+        [Methods.CreateTask] = [CapabilityNames.TaskInitiator],
+        [Methods.PublishDomainEvent] = [CapabilityNames.PublishEvent],
+    };
+
     /// <summary>无需令牌的方法（注册/握手/健康检查）。</summary>
     public static bool IsAnonymous(string method) => method is
         Methods.Ping or Methods.RegisterApplication or Methods.GetPlatformInfo or Methods.CheckCompatibility;
 
-    /// <summary>无能力要求的已注册方法（读取类对所有已注册应用开放，第三方最小接入）。</summary>
-    public static bool RequiresCapability(string method) => Requirements.ContainsKey(method);
+    /// <summary>是否存在能力要求（枚举或声明）。</summary>
+    public static bool RequiresCapability(string method) =>
+        Requirements.ContainsKey(method) || DeclarationRequirements.ContainsKey(method);
 
     public static void Authorize(ApplicationSession session, string method)
     {
-        if (!Requirements.TryGetValue(method, out var allowed))
+        var hasLegacy = Requirements.TryGetValue(method, out var allowed);
+        var hasDeclaration = DeclarationRequirements.TryGetValue(method, out var requiredDeclarations);
+        if (!hasLegacy && !hasDeclaration)
         {
             return;
         }
 
-        if (!allowed.Any(c => session.Capabilities.Contains(c)))
+        var legacyAllowed = hasLegacy && allowed!.Any(c => session.Capabilities.Contains(c));
+        var declarationAllowed = hasDeclaration && requiredDeclarations!.Any(required =>
+            session.CapabilityDeclarations.Any(d =>
+                string.Equals(d.Name, required, StringComparison.Ordinal)));
+
+        if (legacyAllowed || declarationAllowed)
         {
-            throw new PlatformException(ErrorCodes.CapabilityDenied,
-                $"Application '{session.ApplicationId}' lacks capability for method '{method}'. Requires one of: {string.Join(", ", allowed)}.");
+            return;
         }
+
+        var requiredNames = new List<string>();
+        if (hasLegacy)
+        {
+            requiredNames.AddRange(allowed!.Select(c => c.ToString()));
+        }
+
+        if (hasDeclaration)
+        {
+            requiredNames.AddRange(requiredDeclarations!);
+        }
+
+        throw new PlatformException(ErrorCodes.CapabilityDenied,
+            $"Application '{session.ApplicationId}' lacks capability for method '{method}'. Requires one of: {string.Join(", ", requiredNames)}.");
     }
 }
 

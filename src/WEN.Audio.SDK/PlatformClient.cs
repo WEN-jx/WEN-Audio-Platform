@@ -25,6 +25,12 @@ public sealed class PlatformClient : IAsyncDisposable
 
     public PlatformInfo? Platform { get; private set; }
 
+    public string ApplicationId => _options.ApplicationId;
+
+    public IReadOnlyList<DomainDeclaration> DeclaredDomains => _options.Domains;
+
+    public IReadOnlyList<CapabilityDeclaration> DeclaredCapabilities => _options.CapabilityDeclarations;
+
     public ConnectionState State { get; private set; } = ConnectionState.Disconnected;
 
     public string? Token => _token;
@@ -44,6 +50,9 @@ public sealed class PlatformClient : IAsyncDisposable
             Version = _options.Version,
             Kind = _options.Kind,
             Capabilities = _options.Capabilities,
+            ProtocolVersion = _options.ClientProtocolVersion,
+            CapabilityDeclarations = _options.CapabilityDeclarations,
+            Domains = _options.Domains,
         };
 
         var result = await CallAsync<RegistrationResult>(Methods.RegisterApplication, registration, ct);
@@ -73,6 +82,19 @@ public sealed class PlatformClient : IAsyncDisposable
     public async Task<IReadOnlyList<ApplicationCapabilities>> GetApplicationCapabilitiesAsync(CancellationToken ct = default) =>
         await CallAsync<List<ApplicationCapabilities>>(Methods.GetApplicationCapabilities,
             TokenParams(), ct);
+
+    /// <summary>v1.1 应用发现：身份、域、能力声明与协议版本。</summary>
+    public async Task<IReadOnlyList<ApplicationCapabilities>> ListApplicationsAsync(CancellationToken ct = default) =>
+        await CallAsync<List<ApplicationCapabilities>>(Methods.ListApplications,
+            TokenParams(), ct);
+
+    /// <summary>Host 是否支持某方法（用于 1.0/1.1 混合环境探测）。</summary>
+    public bool SupportsMethod(string method) =>
+        Platform?.SupportedMethods.Contains(method, StringComparer.Ordinal) == true;
+
+    /// <summary>Host 是否声明某协议特性。</summary>
+    public bool SupportsFeature(string feature) =>
+        Platform?.ProtocolFeatures.Contains(feature, StringComparer.Ordinal) == true;
 
     // ---------------- 资产 ----------------
 
@@ -131,6 +153,63 @@ public sealed class PlatformClient : IAsyncDisposable
                 sourceAssetId = sourceAssetId.Value,
                 contentHash, displayName, tool, parameters, taskId,
             }), ct);
+
+    // ---------------- 通用域（v1.1） ----------------
+
+    /// <summary>发布通用领域事件；不要求 Asset ID。</summary>
+    public async Task<EventEnvelope> PublishDomainEventAsync(
+        DomainEventPublishRequest request, CancellationToken ct = default) =>
+        await CallAsync<EventEnvelope>(Methods.PublishDomainEvent, WithToken(request), ct);
+
+    /// <summary>创建通用领域任务（Type=DomainTask，使用 InputObjects 而非 Asset ID）。</summary>
+    public async Task<TaskRecord> CreateDomainTaskAsync(
+        string targetApplicationId,
+        string taskName,
+        string domain,
+        IReadOnlyList<PlatformObjectRef>? inputObjects = null,
+        JsonObject? parameters = null,
+        string? correlationId = null,
+        string? parentTaskId = null,
+        string? idempotencyKey = null,
+        CancellationToken ct = default) =>
+        await CreateTaskAsync(new TaskCreateRequest
+        {
+            Type = TaskType.DomainTask,
+            Domain = domain,
+            TaskName = taskName,
+            TargetApplicationId = targetApplicationId,
+            InputObjects = inputObjects ?? [],
+            Parameters = parameters,
+            CorrelationId = correlationId,
+            ParentTaskId = parentTaskId,
+            IdempotencyKey = idempotencyKey,
+        }, ct);
+
+    /// <summary>
+    /// 通用方法调用逃生舱：调用 Host 已声明支持但本 SDK 尚未强类型化的方法。
+    /// 仍经过 Host 的令牌与能力授权；仅建议在版本探测后使用。
+    /// </summary>
+    public async Task<T> InvokeAsync<T>(string method, object? parameters = null, CancellationToken ct = default)
+    {
+        JsonObject? jsonParams = parameters switch
+        {
+            null => null,
+            JsonObject jo => (JsonObject)jo.DeepClone(),
+            string s => JsonNode.Parse(s)?.AsObject(),
+            _ => JsonNode.Parse(JsonSerializer.Serialize(parameters, JsonDefaults.Wire))?.AsObject(),
+        };
+
+        if (_token is not null)
+        {
+            jsonParams ??= new JsonObject();
+            if (!jsonParams.ContainsKey("token"))
+            {
+                jsonParams["token"] = _token;
+            }
+        }
+
+        return await CallAsync<T>(method, jsonParams, ct);
+    }
 
     // ---------------- 任务 ----------------
 
@@ -200,6 +279,9 @@ public sealed class PlatformClient : IAsyncDisposable
             Version = _options.Version,
             Kind = _options.Kind,
             Capabilities = _options.Capabilities,
+            ProtocolVersion = _options.ClientProtocolVersion,
+            CapabilityDeclarations = _options.CapabilityDeclarations,
+            Domains = _options.Domains,
         };
         var result = await CallAsync<RegistrationResult>(Methods.RegisterApplication, registration, ct);
         _eventToken = result.Token;

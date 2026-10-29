@@ -20,12 +20,22 @@ public static class EventFactory
         string? taskId = null,
         string? correlationId = null,
         string? causationId = null,
-        string? idempotencyKey = null)
+        string? idempotencyKey = null,
+        string? domain = null,
+        string? eventName = null,
+        PlatformObjectRef? subject = null,
+        IReadOnlyList<PlatformObjectRef>? objects = null,
+        string? schemaVersion = null)
     {
         return new EventEnvelope
         {
             EventId = EventId.New().ToString(),
             EventType = type,
+            Domain = domain,
+            EventName = eventName,
+            Subject = subject,
+            Objects = objects,
+            SchemaVersion = schemaVersion ?? SchemaVersions.EventSchema,
             SourceApplicationId = sourceApplicationId,
             AssetId = assetId,
             ContentId = contentId,
@@ -50,7 +60,9 @@ public sealed class LoopGuard
     /// <summary>返回 false 表示拒绝（检测到循环）。</summary>
     public bool Allow(EventEnvelope envelope)
     {
-        var signature = $"{envelope.SourceApplicationId}|{envelope.EventType}|{envelope.AssetId?.Value ?? "-"}";
+        var subject = envelope.Subject?.Id ?? envelope.AssetId?.Value ?? "-";
+        var eventName = envelope.EventName ?? envelope.EventType.ToString();
+        var signature = $"{envelope.SourceApplicationId}|{eventName}|{subject}";
 
         HashSet<string> chain;
         if (string.IsNullOrEmpty(envelope.CausationId))

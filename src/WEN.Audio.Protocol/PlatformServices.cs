@@ -31,10 +31,10 @@ public sealed class PlatformServices
         _dispatcher = dispatcher;
     }
 
-    public string HostVersion { get; set; } = "1.0.0";
-    public string ProtocolVersion { get; set; } = "1.0";
-    public string MinClientProtocolVersion { get; set; } = "1.0";
-    public string ContractVersion { get; set; } = "1.0";
+    public string HostVersion { get; set; } = "1.1.0";
+    public string ProtocolVersion { get; set; } = ProtocolVersions.Current;
+    public string MinClientProtocolVersion { get; set; } = ProtocolVersions.MinClient;
+    public string ContractVersion { get; set; } = ProtocolVersions.Contract;
 
     // ---------------- 平台 ----------------
 
@@ -47,6 +47,7 @@ public sealed class PlatformServices
         ServerTime = DateTimeOffset.UtcNow,
         ConnectedApplications = _registry.ActiveCount,
         SupportedMethods = AllMethods(),
+        ProtocolFeatures = WEN.Audio.Contracts.ProtocolFeatures.All,
         DataDirectory = _database.Options.DataDirectory,
     };
 
@@ -65,6 +66,100 @@ public sealed class PlatformServices
 
     public async Task<IReadOnlyList<ApplicationCapabilities>> GetApplicationCapabilitiesAsync() =>
         await _database.ReadAsync(conn => _applications.ListAsync(conn));
+
+    /// <summary>v1.1 应用发现：返回应用身份、域、能力声明与协议版本。</summary>
+    public async Task<IReadOnlyList<ApplicationCapabilities>> ListApplicationsAsync() =>
+        await _database.ReadAsync(conn => _applications.ListAsync(conn));
+
+    /// <summary>
+    /// v1.1 通用领域事件发布。事件以 Domain + EventName + Subject 描述业务语义，
+    /// 不要求 AssetId；同一幂等键重复发布返回既有事件。
+    /// </summary>
+    public async Task<EventEnvelope> PublishDomainEventAsync(
+        string applicationId, DomainEventPublishRequest request, CancellationToken ct = default)
+    {
+        ValidateDomainEvent(request);
+
+        var eventIdempotencyKey = string.IsNullOrWhiteSpace(request.IdempotencyKey)
+            ? null
+            : request.IdempotencyKey.Trim();
+
+        var (stored, appended) = await _database.WriteAsync(async ctx =>
+        {
+            if (eventIdempotencyKey is not null)
+            {
+                var existing = await _events.GetByIdempotencyKeyAsync(
+                    ctx.Connection, applicationId, eventIdempotencyKey, ctx.Transaction);
+                if (existing is not null)
+                {
+                    return (existing, false);
+                }
+            }
+
+            var envelope = EventFactory.Create(
+                EventType.DomainEvent,
+                applicationId,
+                request.Payload,
+                correlationId: request.CorrelationId,
+                causationId: request.CausationId,
+                taskId: request.TaskId,
+                idempotencyKey: eventIdempotencyKey,
+                domain: request.Domain,
+                eventName: request.EventName,
+                subject: request.Subject,
+                objects: request.Objects,
+                schemaVersion: SchemaVersions.DomainEvent);
+
+            if (!_loopGuard.Allow(envelope))
+            {
+                throw new PlatformException(ErrorCodes.EventLoopDetected,
+                    $"Domain event '{request.EventName}' rejected by loop guard.");
+            }
+
+            return (await _events.AppendAsync(ctx, envelope), true);
+        }, ct);
+
+        // 幂等重放返回既有事件，但不重复推送；首次入库才派发。
+        if (appended)
+        {
+            await _dispatcher.PublishAsync(stored);
+        }
+
+        return stored;
+    }
+
+    private static void ValidateDomainEvent(DomainEventPublishRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.Domain))
+        {
+            throw PlatformException.Param("domain is required.");
+        }
+
+        if (string.IsNullOrWhiteSpace(request.EventName))
+        {
+            throw PlatformException.Param("eventName is required.");
+        }
+
+        if (request.Subject is not null)
+        {
+            ValidateObjectRef(request.Subject, "subject");
+        }
+
+        for (var i = 0; i < request.Objects.Count; i++)
+        {
+            ValidateObjectRef(request.Objects[i], $"objects[{i}]");
+        }
+    }
+
+    private static void ValidateObjectRef(PlatformObjectRef value, string field)
+    {
+        if (string.IsNullOrWhiteSpace(value.Domain)
+            || string.IsNullOrWhiteSpace(value.Type)
+            || string.IsNullOrWhiteSpace(value.Id))
+        {
+            throw PlatformException.Param($"{field} requires domain, type and id.");
+        }
+    }
 
     // ---------------- 资产 ----------------
 
@@ -556,11 +651,12 @@ public sealed class PlatformServices
 
     private static List<string> AllMethods() =>    [
         Methods.Ping, Methods.RegisterApplication, Methods.GetPlatformInfo, Methods.CheckCompatibility,
-        Methods.GetApplicationCapabilities, Methods.GetAsset, Methods.ResolveAsset, Methods.SearchAssets,
+        Methods.GetApplicationCapabilities, Methods.ListApplications, Methods.PublishDomainEvent,
+        Methods.GetAsset, Methods.ResolveAsset, Methods.SearchAssets,
         Methods.GetAssetLocation, Methods.GetAssetRelationships, Methods.CreateAsset, Methods.UpdateMetadata,
         Methods.CreateAssetVersion, Methods.PublishAsset, Methods.SubscribeEvents, Methods.AcknowledgeEvent,
         Methods.CreateTask, Methods.AcceptTask, Methods.UpdateTaskStatus, Methods.CompleteTask,
-        Methods.GetTaskResult, Methods.ListPendingTasks, Methods.CancelTask,
+        Methods.FailTask, Methods.GetTaskResult, Methods.ListPendingTasks, Methods.CancelTask,
         Methods.ReportOperation, Methods.UpdateAssetLocation,
     ];
 }

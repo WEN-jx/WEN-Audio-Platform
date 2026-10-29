@@ -109,6 +109,9 @@ public sealed class ProtocolHandler
         return method switch
         {
             Methods.GetApplicationCapabilities => Node(await _services.GetApplicationCapabilitiesAsync()),
+            Methods.ListApplications => Node(await _services.ListApplicationsAsync()),
+            Methods.PublishDomainEvent => Node(await _services.PublishDomainEventAsync(
+                session.ApplicationId, Deserialize<DomainEventPublishRequest>(request.Params), ct)),
             Methods.CreateAsset => Node(await _services.CreateAssetAsync(
                 session.ApplicationId, Deserialize<AssetDraft>(request.Params), ct)),
             Methods.GetAsset => Node(await RequireAssetAsync(GetAssetId(request.Params), ct)),

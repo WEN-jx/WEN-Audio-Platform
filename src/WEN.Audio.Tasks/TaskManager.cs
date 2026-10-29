@@ -26,16 +26,27 @@ public sealed class TaskManager
     public async Task<TaskRecord> CreateAsync(
         string sourceApplicationId, TaskCreateRequest request, CancellationToken ct = default)
     {
+        var isDomainTask = request.Type == TaskType.DomainTask || !string.IsNullOrWhiteSpace(request.TaskName);
+        if (isDomainTask && string.IsNullOrWhiteSpace(request.TaskName))
+        {
+            throw PlatformException.Param("taskName is required for a domain task.");
+        }
+
         var taskId = TaskId.New().ToString();
         var now = DateTimeOffset.UtcNow;
         var task = new TaskRecord
         {
             TaskId = taskId,
             Type = request.Type,
+            SchemaVersion = request.SchemaVersion
+                ?? (isDomainTask ? SchemaVersions.DomainTask : SchemaVersions.Task),
+            Domain = request.Domain,
+            TaskName = request.TaskName,
             SourceApplicationId = sourceApplicationId,
             TargetApplicationId = request.TargetApplicationId,
             Status = TaskStatus.Created,
             InputAssets = request.InputAssets,
+            InputObjects = request.InputObjects,
             Parameters = request.Parameters,
             CorrelationId = request.CorrelationId,
             ParentTaskId = request.ParentTaskId,
@@ -66,6 +77,9 @@ public sealed class TaskManager
                     Type = request.Type,
                     TargetApplicationId = request.TargetApplicationId,
                     InputAssets = request.InputAssets,
+                    Domain = request.Domain,
+                    TaskName = request.TaskName,
+                    InputObjects = request.InputObjects,
                 }),
                 taskId: taskId,
                 causationId: null);
@@ -204,6 +218,7 @@ public sealed class TaskManager
             {
                 Status = WEN.Audio.Contracts.TaskStatus.Completed,
                 Result = result,
+                OutputObjects = result.OutputObjects,
                 UpdatedAt = DateTimeOffset.UtcNow,
                 CompletedAt = DateTimeOffset.UtcNow,
             };

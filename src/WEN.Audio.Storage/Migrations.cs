@@ -32,6 +32,22 @@ public sealed class Migration0001Initial : IMigration
     }
 }
 
+/// <summary>v1.1 迁移：保存完整应用注册文档（域/能力声明/协议版本），旧行仍按列回退读取。</summary>
+public sealed class Migration0002ApplicationDocument : IMigration
+{
+    public int Version => 2;
+    public string Name => "application-registration-document-v1";
+
+    public Task ApplyAsync(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        using var cmd = connection.CreateCommand();
+        cmd.Transaction = transaction;
+        cmd.CommandText = "ALTER TABLE applications ADD COLUMN document TEXT NULL;";
+        cmd.ExecuteNonQuery();
+        return Task.CompletedTask;
+    }
+}
+
 /// <summary>迁移执行器：按版本顺序应用；失败自动回滚并保留备份。</summary>
 public sealed class MigrationRunner
 {
@@ -39,7 +55,7 @@ public sealed class MigrationRunner
 
     public MigrationRunner(IEnumerable<IMigration>? migrations = null)
     {
-        _migrations = migrations ?? [new Migration0001Initial()];
+        _migrations = migrations ?? [new Migration0001Initial(), new Migration0002ApplicationDocument()];
     }
 
     public static MigrationRunner Default => new();
