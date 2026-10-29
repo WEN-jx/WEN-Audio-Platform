@@ -8,13 +8,16 @@ namespace Performance;
 /// <summary>
 /// 性能基准（Stage 6，宪法 17.3：不得无依据宣称规模）。
 /// 本机磁盘不稳（SoundCleaner 项目记录的内存硬件蓝屏史），故采用
-/// 中等规模可复现基准；数字写入 reports/performance-results.md。
+/// 中等规模可复现基准。每次运行的结果写入系统临时目录，
+/// 不写仓库文件——测试不得污染工作区（否则每跑一次 git status 就变脏）。
+/// 需要留档的结论手工整理进 reports/performance-results.md。
 /// </summary>
 public class PerformanceTests : IDisposable
 {
     private readonly string _root;
     private readonly PlatformDatabase _db;
-    private static readonly string ReportDir = FindReportsDir();
+    private static readonly string ReportDir =
+        Path.Combine(Path.GetTempPath(), "wen-platform-perf");
 
     public PerformanceTests()
     {
@@ -131,24 +134,10 @@ public class PerformanceTests : IDisposable
 
     private static async Task WriteReportAsync(string line)
     {
+        var text = $"- {DateTimeOffset.Now:yyyy-MM-dd HH:mm} {line}{Environment.NewLine}";
         Directory.CreateDirectory(ReportDir);
-        await File.AppendAllTextAsync(Path.Combine(ReportDir, "performance-results.md"),
-            $"- {DateTimeOffset.Now:yyyy-MM-dd HH:mm} {line}{Environment.NewLine}");
-    }
-
-    private static string FindReportsDir()
-    {
-        var dir = AppContext.BaseDirectory;
-        while (dir is not null)
-        {
-            if (File.Exists(Path.Combine(dir, "WEN-Audio-Platform.slnx")))
-            {
-                return Path.Combine(dir, "reports");
-            }
-
-            dir = Path.GetDirectoryName(dir);
-        }
-
-        return "reports";
+        await File.AppendAllTextAsync(Path.Combine(ReportDir, "performance-results.md"), text);
+        // 同时输出到测试控制台，便于 CI 直接看到数字而不必翻临时文件
+        Console.WriteLine($"[perf] {line}");
     }
 }
