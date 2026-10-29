@@ -88,6 +88,36 @@ public class SecurityTests : IDisposable
     }
 
     [Fact]
+    public void Authorize_Accepts_Declared_Universal_Capabilities()
+    {
+        var bus = new ApplicationSession
+        {
+            Token = "bus", ApplicationId = "wen.audio-bus.sec", Kind = ApplicationKind.AudioBus,
+            Capabilities = [],
+            CapabilityDeclarations =
+            [
+                new CapabilityDeclaration { Name = CapabilityNames.PublishEvent },
+                new CapabilityDeclaration { Name = CapabilityNames.TaskInitiator },
+                new CapabilityDeclaration { Name = CapabilityNames.AudioDeviceControl },
+            ],
+            Domains = [new DomainDeclaration { Domain = PlatformDomains.AudioBus }],
+        };
+
+        // 声明式能力与 v1.0 枚举能力按“或”合并。
+        AuthorizationService.Authorize(bus, Methods.PublishDomainEvent);
+        AuthorizationService.Authorize(bus, Methods.CreateTask);
+
+        var noDeclaration = new ApplicationSession
+        {
+            Token = "none", ApplicationId = "wen.audio-bus.sec.none", Kind = ApplicationKind.AudioBus,
+            Capabilities = [],
+        };
+        var ex = Assert.Throws<PlatformException>(() =>
+            AuthorizationService.Authorize(noDeclaration, Methods.PublishDomainEvent));
+        Assert.Equal(ErrorCodes.CapabilityDenied, ex.Code);
+    }
+
+    [Fact]
     public void Anonymous_Methods_Escalate_Token_Check()
     {
         Assert.True(AuthorizationService.IsAnonymous(Methods.RegisterApplication));

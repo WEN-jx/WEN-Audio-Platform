@@ -178,11 +178,56 @@ public class StorageTests : IAsyncLifetime, IDisposable
             Version = "1.6.0",
             Kind = ApplicationKind.SoundCleaner,
             Capabilities = [Capability.Scan, Capability.Organize],
+            ProtocolVersion = "1.1",
+            Domains =
+            [
+                new DomainDeclaration
+                {
+                    Domain = PlatformDomains.Asset,
+                    ObjectTypes = [PlatformObjectTypes.Asset, PlatformObjectTypes.Folder],
+                },
+            ],
+            CapabilityDeclarations =
+            [
+                new CapabilityDeclaration { Name = CapabilityNames.TaskInitiator },
+            ],
         }));
 
         var list = await _db.ReadAsync(conn => store.ListAsync(conn));
         var entry = Assert.Single(list);
         Assert.Equal("wen.sound-cleaner", entry.ApplicationId);
         Assert.Contains(Capability.Organize, entry.Capabilities);
+        Assert.Equal("1.1", entry.ProtocolVersion);
+        Assert.Equal(PlatformDomains.Asset, Assert.Single(entry.Domains).Domain);
+        Assert.Contains(entry.CapabilityDeclarations, d => d.Name == CapabilityNames.TaskInitiator);
+    }
+
+    [Fact]
+    public async Task ApplicationStore_Reads_Legacy_V1_Row_Without_Document()
+    {
+        var store = new ApplicationStore();
+        await _db.WriteAsync(async ctx =>
+        {
+            using var cmd = ctx.Connection.CreateCommand();
+            cmd.Transaction = ctx.Transaction;
+            cmd.CommandText = """
+                INSERT INTO applications (application_id, display_name, version, kind, capabilities, registered_at, last_seen)
+                VALUES ($id, $name, $ver, $kind, $caps, $t, $t)
+                """;
+            cmd.Parameters.AddWithValue("$id", "legacy.app");
+            cmd.Parameters.AddWithValue("$name", "Legacy App");
+            cmd.Parameters.AddWithValue("$ver", "1.0.0");
+            cmd.Parameters.AddWithValue("$kind", (int)ApplicationKind.Tool);
+            cmd.Parameters.AddWithValue("$caps", "[\"Search\"]");
+            cmd.Parameters.AddWithValue("$t", DateTimeOffset.UtcNow.ToString("O"));
+            await cmd.ExecuteNonQueryAsync();
+        });
+
+        var list = await _db.ReadAsync(conn => store.ListAsync(conn));
+        var entry = Assert.Single(list, e => e.ApplicationId == "legacy.app");
+        Assert.Contains(Capability.Search, entry.Capabilities);
+        Assert.Null(entry.ProtocolVersion);
+        Assert.Empty(entry.Domains);
+        Assert.Empty(entry.CapabilityDeclarations);
     }
 }

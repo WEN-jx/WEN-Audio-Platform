@@ -122,4 +122,95 @@ public class ContractTests
         var node = JsonNode.Parse(JsonSerializer.Serialize(envelope, Json))!.AsObject();
         Assert.Equal(SchemaVersions.EventSchema, node["schemaVersion"]?.GetValue<string>());
     }
+
+    [Fact]
+    public void DomainEvent_Serializes_Domain_EventName_And_ObjectRefs()
+    {
+        var envelope = new EventEnvelope
+        {
+            EventId = "e-domain",
+            EventType = EventType.DomainEvent,
+            SchemaVersion = SchemaVersions.DomainEvent,
+            SourceApplicationId = "wen.audio-bus",
+            Domain = PlatformDomains.AudioBus,
+            EventName = "audio-bus.device-added",
+            Subject = new PlatformObjectRef
+            {
+                Domain = PlatformDomains.AudioBus,
+                Type = PlatformObjectTypes.AudioDevice,
+                Id = "device-1",
+            },
+            Objects =
+            [
+                new PlatformObjectRef
+                {
+                    Domain = PlatformDomains.AudioBus,
+                    Type = PlatformObjectTypes.AudioSession,
+                    Id = "session-1",
+                },
+            ],
+            Payload = new JsonObject { ["state"] = "active" },
+            IdempotencyKey = "k-domain",
+        };
+
+        var node = JsonNode.Parse(JsonSerializer.Serialize(envelope, Json))!.AsObject();
+        Assert.Equal("DomainEvent", node["eventType"]?.GetValue<string>());
+        Assert.Equal("1.1", node["schemaVersion"]?.GetValue<string>());
+        Assert.Equal(PlatformDomains.AudioBus, node["domain"]?.GetValue<string>());
+        Assert.Equal("audio-bus.device-added", node["eventName"]?.GetValue<string>());
+        Assert.Equal("device-1", node["subject"]?["id"]?.GetValue<string>());
+        Assert.Equal("session-1", node["objects"]?[0]?["id"]?.GetValue<string>());
+        Assert.False(node.ContainsKey("assetId")); // 通用事件不强制 Sound Asset ID
+    }
+
+    [Fact]
+    public void DomainTask_RoundTrips_With_ObjectRefs()
+    {
+        var input = new PlatformObjectRef
+        {
+            Domain = PlatformDomains.AudioBus,
+            Type = PlatformObjectTypes.AudioRouting,
+            Id = "route-1",
+        };
+        var output = new PlatformObjectRef
+        {
+            Domain = PlatformDomains.AudioBus,
+            Type = PlatformObjectTypes.AudioSnapshot,
+            Id = "snapshot-1",
+        };
+        var task = new TaskRecord
+        {
+            TaskId = "task-1",
+            Type = TaskType.DomainTask,
+            SchemaVersion = SchemaVersions.DomainTask,
+            Domain = PlatformDomains.AudioBus,
+            TaskName = "audio-bus.capture-snapshot",
+            SourceApplicationId = "wen.sound-library",
+            TargetApplicationId = "wen.audio-bus",
+            Status = WEN.Audio.Contracts.TaskStatus.Completed,
+            InputObjects = [input],
+            OutputObjects = [output],
+            Result = new TaskResult
+            {
+                SuccessCount = 1,
+                FailureCount = 0,
+                SkippedCount = 0,
+                ObjectChanges =
+                [
+                    new TaskObjectChange { Object = output, ChangeKind = "created" },
+                ],
+                OutputObjects = [output],
+            },
+        };
+
+        var json = JsonSerializer.Serialize(task, Json);
+        var roundTrip = JsonSerializer.Deserialize<TaskRecord>(json, Json);
+        Assert.NotNull(roundTrip);
+        Assert.Equal(TaskType.DomainTask, roundTrip!.Type);
+        Assert.Equal(SchemaVersions.DomainTask, roundTrip.SchemaVersion);
+        Assert.Empty(roundTrip.InputAssets);
+        Assert.Equal("route-1", Assert.Single(roundTrip.InputObjects).Id);
+        Assert.Equal("snapshot-1", Assert.Single(roundTrip.OutputObjects).Id);
+        Assert.Equal("created", Assert.Single(roundTrip.Result!.ObjectChanges).ChangeKind);
+    }
 }

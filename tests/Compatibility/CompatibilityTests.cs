@@ -35,9 +35,11 @@ public class CompatibilityTests
             new WEN.Audio.Events.EventDispatcher(db));
 
         var info = services.GetPlatformInfo();
-        Assert.Equal("1.0", info.ProtocolVersion);
+        Assert.Equal("1.1", info.ProtocolVersion);
         Assert.Equal("1.0", info.MinClientProtocolVersion);
         Assert.Contains(Methods.SubscribeEvents, info.SupportedMethods);
         Assert.Contains(Methods.CompleteTask, info.SupportedMethods);
+        Assert.Contains(Methods.PublishDomainEvent, info.SupportedMethods);
+        Assert.Contains(ProtocolFeatures.DomainEvents, info.ProtocolFeatures);
     }
 }

@@ -73,7 +73,8 @@ public class RecoveryTests
             var runner = new MigrationRunner(new IMigration[]
             {
                 new Migration0001Initial(),
-                new FailingMigration(version: 2),
+                new Migration0002ApplicationDocument(),
+                new FailingMigration(version: 3),
             });
 
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -114,7 +115,7 @@ public class RecoveryTests
             cmd.CommandText = "SELECT COUNT(*) FROM schema_migrations";
             return (int)(long)(await cmd.ExecuteScalarAsync())!;
         });
-        Assert.Equal(1, count);
+        Assert.Equal(2, count);
     }
 
     private static EventEnvelope Env(string id) => new()
