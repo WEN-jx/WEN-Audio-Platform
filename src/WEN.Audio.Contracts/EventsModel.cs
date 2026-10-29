@@ -207,3 +207,23 @@ public sealed record FolderChangedPayload
     public string? Path { get; init; }
     public string? LibraryId { get; init; }
 }
+
+/// <summary>
+/// 一次事件投递失败记录（ADR-014）。事件本体已在 events 日志中持久化，
+/// 这里只记录"这个应用没收到"，供应用重连后对账，不代表事件丢失。
+/// </summary>
+public sealed record EventDeliveryFailure
+{
+    public required string EventId { get; init; }
+
+    public required string ApplicationId { get; init; }
+
+    /// <summary>已尝试次数（含重试）。</summary>
+    public required int Attempts { get; init; }
+
+    public required string LastError { get; init; }
+
+    public required DateTimeOffset FirstFailedAt { get; init; }
+
+    public required DateTimeOffset LastFailedAt { get; init; }
+}

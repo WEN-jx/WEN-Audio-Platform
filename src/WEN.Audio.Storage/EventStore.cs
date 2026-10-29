@@ -188,6 +188,78 @@ public sealed class EventStore
         cmd.Parameters.AddWithValue("$e", eventId);
         return await cmd.ExecuteScalarAsync() is not null;
     }
+
+    // ---------------- 投递失败记录（ADR-014） ----------------
+
+    /// <summary>记录/累加一次投递失败。同一 (事件, 应用) 只保留一行，首次失败时间不被覆盖。</summary>
+    public async Task UpsertDeliveryFailureAsync(
+        WriteContext ctx, string eventId, string applicationId, int attempts, string error)
+    {
+        var now = PlatformClock.Format(DateTimeOffset.UtcNow);
+        using var cmd = ctx.Connection.CreateCommand();
+        cmd.Transaction = ctx.Transaction;
+        cmd.CommandText = """
+            INSERT INTO event_delivery_failures
+                (event_id, application_id, attempts, last_error, first_failed_at, last_failed_at)
+            VALUES ($e, $a, $n, $err, $t, $t)
+            ON CONFLICT(event_id, application_id) DO UPDATE SET
+                attempts = excluded.attempts,
+                last_error = excluded.last_error,
+                last_failed_at = excluded.last_failed_at
+            """;
+        cmd.Parameters.AddWithValue("$e", eventId);
+        cmd.Parameters.AddWithValue("$a", applicationId);
+        cmd.Parameters.AddWithValue("$n", attempts);
+        cmd.Parameters.AddWithValue("$err", Truncate(error, 2000));
+        cmd.Parameters.AddWithValue("$t", now);
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    /// <summary>投递成功后清除失败记录（该应用已重新收到该事件）。</summary>
+    public async Task ClearDeliveryFailureAsync(WriteContext ctx, string eventId, string applicationId)
+    {
+        using var cmd = ctx.Connection.CreateCommand();
+        cmd.Transaction = ctx.Transaction;
+        cmd.CommandText = "DELETE FROM event_delivery_failures WHERE event_id = $e AND application_id = $a";
+        cmd.Parameters.AddWithValue("$e", eventId);
+        cmd.Parameters.AddWithValue("$a", applicationId);
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    public async Task<IReadOnlyList<EventDeliveryFailure>> ListDeliveryFailuresAsync(
+        SqliteConnection connection, string? applicationId = null, int limit = 500)
+    {
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = """
+            SELECT event_id, application_id, attempts, last_error, first_failed_at, last_failed_at
+            FROM event_delivery_failures
+            WHERE ($a IS NULL OR application_id = $a)
+            ORDER BY last_failed_at DESC
+            LIMIT $limit
+            """;
+        cmd.Parameters.AddWithValue("$a", (object?)applicationId ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$limit", limit);
+
+        var result = new List<EventDeliveryFailure>();
+        using var reader = await cmd.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            result.Add(new EventDeliveryFailure
+            {
+                EventId = reader.GetString(0),
+                ApplicationId = reader.GetString(1),
+                Attempts = reader.GetInt32(2),
+                LastError = reader.GetString(3),
+                FirstFailedAt = DateTimeOffset.Parse(reader.GetString(4)),
+                LastFailedAt = DateTimeOffset.Parse(reader.GetString(5)),
+            });
+        }
+
+        return result;
+    }
+
+    private static string Truncate(string value, int max) =>
+        value.Length <= max ? value : value[..max];
 }
 
 internal static class EventEnvelopeStorageExtensions
