@@ -94,6 +94,7 @@ public sealed class ProtocolHandler
             var req = Deserialize<ApplicationRegistration>(request.Params);
             var registered = await _registry.RegisterAsync(req, ct);
             connection.ApplicationId = registered.ApplicationId;
+            connection.Token = registered.Token;
             return Node(new RegistrationResult
             {
                 Token = registered.Token,
@@ -186,31 +187,40 @@ public sealed class ProtocolHandler
         _eventDispatcher.Subscribe(connection.ConnectionId, new EventSubscription
         {
             ApplicationId = session.ApplicationId,
-            Deliver = envelope =>
-            {
-                var notification = new JsonRpcNotification
-                {
-                    Method = NotificationMethods.PlatformEvent,
-                    Params = JsonNode.Parse(JsonSerializer.Serialize(envelope, JsonDefaults.Wire))!.AsObject(),
-                };
-                return connection.SendAsync(JsonSerializer.Serialize(notification, JsonDefaults.Wire), ct);
-            },
+            Deliver = envelope => SendEventAsync(connection, envelope, ct),
         });
 
         // 补拉断线期间事件（至少一次）
         var missed = await _eventDispatcher.GetMissedAsync(session.ApplicationId, ct);
         foreach (var envelope in missed)
         {
-            var notification = new JsonRpcNotification
-            {
-                Method = NotificationMethods.PlatformEvent,
-                Params = JsonNode.Parse(JsonSerializer.Serialize(envelope, JsonDefaults.Wire))!.AsObject(),
-            };
-            await connection.SendAsync(JsonSerializer.Serialize(notification, JsonDefaults.Wire), ct);
+            await SendEventAsync(connection, envelope, ct);
         }
 
-        var lastDelivered = missed.Count > 0 ? missed[^1].Sequence : await _eventDispatcher.GetCursorAsync(session.ApplicationId, ct);
+        var lastDelivered = missed.Count > 0
+            ? missed[^1].Sequence
+            : await _eventDispatcher.GetCursorAsync(session.ApplicationId, ct);
         return Node(new { subscribed = true, applicationId = session.ApplicationId, lastDeliveredSequence = lastDelivered });
+    }
+
+    private static Task SendEventAsync(PipeConnection connection, EventEnvelope envelope, CancellationToken ct)
+    {
+        var notification = new JsonRpcNotification
+        {
+            Method = NotificationMethods.PlatformEvent,
+            Params = JsonSerializer.SerializeToNode(envelope, JsonDefaults.Wire)!.AsObject(),
+        };
+        return connection.SendAsync(JsonSerializer.Serialize(notification, JsonDefaults.Wire), ct);
+    }
+
+    /// <summary>
+    /// 连接关闭时的统一清理：取消事件订阅、回收会话令牌。
+    /// 由协议层负责，传输层不必同时依赖事件派发器与注册表。
+    /// </summary>
+    public void OnConnectionClosed(PipeConnection connection)
+    {
+        _eventDispatcher.Unsubscribe(connection.ConnectionId);
+        _registry.Unregister(connection.Token);
     }
 
     private async Task<JsonNode> HandleAcknowledgeAsync(
@@ -308,12 +318,10 @@ public sealed class ProtocolHandler
     // ---------------- 参数解析助手 ----------------
 
     private async Task<Asset> RequireAssetAsync(AssetId assetId, CancellationToken ct) =>
-        await _services.GetAssetAsync(assetId, ct)
-        ?? throw PlatformException.AssetNotFound(assetId) as Exception;
+        await _services.GetAssetAsync(assetId, ct) ?? throw PlatformException.AssetNotFound(assetId);
 
     private async Task<AssetLocationResolveResult> RequireResolvedAsync(AssetId assetId, CancellationToken ct) =>
-        await _services.ResolveAssetAsync(assetId, ct)
-        ?? throw PlatformException.AssetNotFound(assetId) as Exception;
+        await _services.ResolveAssetAsync(assetId, ct) ?? throw PlatformException.AssetNotFound(assetId);
 
     private static AssetId GetAssetId(JsonObject? parameters) =>
         AssetId.Parse(parameters?["assetId"]?.Str()
@@ -331,7 +339,7 @@ public sealed class ProtocolHandler
         node is null ? default : node.Deserialize<T>(JsonDefaults.Wire);
 
     private static JsonNode Node<T>(T value) =>
-        JsonNode.Parse(JsonSerializer.Serialize(value, JsonDefaults.Wire))!;
+        JsonSerializer.SerializeToNode(value, JsonDefaults.Wire)!;
 }
 
 public sealed record CompatibilityRequest

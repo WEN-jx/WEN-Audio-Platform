@@ -22,6 +22,9 @@ public sealed class IntegrationHostFixture : IAsyncLifetime
 
     public string DataDir => _dataDir;
 
+    /// <summary>进程内 Host，供测试直接观察会话/连接状态。</summary>
+    public HostApplication Host => _host ?? throw new InvalidOperationException("Host not started.");
+
     public async Task InitializeAsync()
     {
         _host = new HostApplication(new HostOptions { DataDirectory = _dataDir, IdleMinutes = 60 });

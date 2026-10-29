@@ -92,6 +92,15 @@ public sealed class ApplicationRegistry
         return session;
     }
 
+    /// <summary>连接关闭时回收会话。令牌不可复用，回收后旧令牌立即失效。</summary>
+    public void Unregister(string? token)
+    {
+        if (!string.IsNullOrEmpty(token))
+        {
+            _sessions.TryRemove(token, out _);
+        }
+    }
+
     public IReadOnlyList<ApplicationSession> ActiveSessions =>
         _sessions.Values.OrderBy(s => s.RegisteredAt).ToList();
 
@@ -140,9 +149,11 @@ public static class AuthorizationService
     public static bool IsAnonymous(string method) => method is
         Methods.Ping or Methods.RegisterApplication or Methods.GetPlatformInfo or Methods.CheckCompatibility;
 
-    /// <summary>是否存在能力要求（枚举或声明）。</summary>
-    public static bool RequiresCapability(string method) =>
-        Requirements.ContainsKey(method) || DeclarationRequirements.ContainsKey(method);
+    /// <summary>有授权要求的方法集合（诊断与一致性测试用）。</summary>
+    public static IReadOnlyCollection<string> MethodsWithRequirements =>
+        Requirements.Keys.Concat(DeclarationRequirements.Keys)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
 
     public static void Authorize(ApplicationSession session, string method)
     {

@@ -23,6 +23,10 @@ public sealed class PipeConnection
     public readonly SemaphoreSlim WriteLock = new(1, 1);
 
     public string? ApplicationId { get; set; }
+
+    /// <summary>本连接注册后拿到的会话令牌。连接关闭时据此回收会话，避免会话字典无限增长。</summary>
+    public string? Token { get; set; }
+
     public bool IsSubscribed { get; set; }
     public bool IsClosed { get; set; }
 

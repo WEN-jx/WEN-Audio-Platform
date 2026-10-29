@@ -1,7 +1,6 @@
 using System.IO.Pipes;
 using System.Text.Json;
 using WEN.Audio.Contracts;
-using WEN.Audio.Events;
 using WEN.Audio.Security;
 
 namespace WEN.Audio.Protocol;
@@ -14,7 +13,6 @@ public sealed class PipeServer : IAsyncDisposable
 {
     private readonly string _pipeName;
     private readonly ProtocolHandler _handler;
-    private readonly EventDispatcher _dispatcher;
     private readonly Action<string>? _log;
     private readonly List<PipeConnection> _connections = [];
     private readonly Lock _connectionsLock = new();
@@ -25,12 +23,10 @@ public sealed class PipeServer : IAsyncDisposable
     public PipeServer(
         string pipeName,
         ProtocolHandler handler,
-        EventDispatcher dispatcher,
         Action<string>? log = null)
     {
         _pipeName = pipeName;
         _handler = handler;
-        _dispatcher = dispatcher;
         _log = log;
     }
 
@@ -190,7 +186,7 @@ public sealed class PipeServer : IAsyncDisposable
         }
         finally
         {
-            _dispatcher.Unsubscribe(connection.ConnectionId);
+            _handler.OnConnectionClosed(connection);
             lock (_connectionsLock)
             {
                 _connections.Remove(connection);

@@ -50,16 +50,20 @@ public sealed class HostApplication : IAsyncDisposable
         _registry = new ApplicationRegistry(_database);
         _dispatcher = new EventDispatcher(_database);
         _services = new PlatformServices(_database, _registry, _dispatcher);
-        _services.HostVersion = typeof(HostApplication).Assembly.GetName().Version?.ToString() ?? "1.1.0";
+        _services.HostVersion = typeof(HostApplication).Assembly.GetName().Version?.ToString()
+                                ?? ProtocolVersions.Host;
         _taskManager = new TaskManager(_database, _dispatcher);
         _handler = new ProtocolHandler(_services, _registry, _taskManager, _dispatcher);
-        _pipeServer = new PipeServer(PipeNames.V1, _handler, _dispatcher, _log);
+        _pipeServer = new PipeServer(PipeNames.V1, _handler, _log);
         _instanceMutex = new Mutex(true, PipeNames.HostMutex, out _hasInstance);
     }
 
     public bool AcquiredInstance => _hasInstance;
 
     public PlatformDatabase Database => _database;
+
+    /// <summary>会话注册表，仅用于测试观察连接回收（生产代码不应依赖）。</summary>
+    public ApplicationRegistry Registry => _registry;
 
     public async Task RunAsync(CancellationToken ct)
     {
