@@ -247,6 +247,16 @@ public sealed class TaskManager
             var existing = await _tasks.GetAsync(ctx.Connection, taskId)
                 ?? throw PlatformException.TaskNotFound(taskId) as Exception;
 
+            // 只有执行方可以判任务失败：发起方若想放弃应走 CancelTask，
+            // 否则任何应用都能把别人的任务"改成失败"（ADR-014）。
+            EnsureTarget(existing, applicationId, "fail");
+
+            // 幂等：已经是 Failed 时重复上报不报错、不重复发事件，避免客户端重试风暴。
+            if (existing.Status == TaskStatus.Failed)
+            {
+                return (existing, (EventEnvelope?)null);
+            }
+
             if (!TaskStateMachine.CanTransition(existing.Status, TaskStatus.Failed))
             {
                 throw PlatformException.TaskStateIllegal(taskId, existing.Status, TaskStatus.Failed);
@@ -265,10 +275,14 @@ public sealed class TaskManager
                 EventType.TaskFailed, applicationId,
                 BuildPayload(new TaskFailedPayload { TaskId = taskId, Error = error }),
                 taskId: taskId);
-            return (updated, await _events.AppendAsync(ctx, ev));
+            return (updated, (EventEnvelope?)await _events.AppendAsync(ctx, ev));
         }, ct);
 
-        await _dispatcher.PublishAsync(envelope);
+        if (envelope is not null)
+        {
+            await _dispatcher.PublishAsync(envelope);
+        }
+
         return task;
     }
 
@@ -278,6 +292,14 @@ public sealed class TaskManager
         {
             var existing = await _tasks.GetAsync(ctx.Connection, taskId)
                 ?? throw PlatformException.TaskNotFound(taskId) as Exception;
+
+            // 发起方与执行方都可以取消；第三方既不能取消也不能"替别人取消"（ADR-014）。
+            EnsureParticipant(existing, applicationId, "cancel");
+
+            if (existing.Status == TaskStatus.Cancelled)
+            {
+                return (existing, (EventEnvelope?)null);
+            }
 
             if (!TaskStateMachine.CanTransition(existing.Status, TaskStatus.Cancelled))
             {
@@ -296,11 +318,47 @@ public sealed class TaskManager
                 EventType.TaskCancelled, applicationId,
                 BuildPayload(new TaskCancelledPayload { TaskId = taskId, Reason = reason }),
                 taskId: taskId);
-            return (updated, await _events.AppendAsync(ctx, ev));
+            return (updated, (EventEnvelope?)await _events.AppendAsync(ctx, ev));
         }, ct);
 
-        await _dispatcher.PublishAsync(envelope);
+        if (envelope is not null)
+        {
+            await _dispatcher.PublishAsync(envelope);
+        }
+
         return task;
+    }
+
+    /// <summary>读取任务：只有参与方（发起方/执行方）可以读，避免任务内容跨应用泄露。</summary>
+    public async Task<TaskRecord> GetForParticipantAsync(
+        string applicationId, string taskId, CancellationToken ct = default)
+    {
+        var task = await GetAsync(taskId, ct) ?? throw PlatformException.TaskNotFound(taskId) as Exception;
+        EnsureParticipant(task, applicationId, "read");
+        return task;
+    }
+
+    private static void EnsureTarget(TaskRecord task, string applicationId, string action)
+    {
+        if (string.Equals(task.TargetApplicationId, applicationId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        throw new PlatformException(ErrorCodes.TaskNotTargetedAtYou,
+            $"Cannot {action} task '{task.TaskId}': it targets '{task.TargetApplicationId}', not '{applicationId}'.");
+    }
+
+    private static void EnsureParticipant(TaskRecord task, string applicationId, string action)
+    {
+        if (string.Equals(task.TargetApplicationId, applicationId, StringComparison.Ordinal) ||
+            string.Equals(task.SourceApplicationId, applicationId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        throw PlatformException.TaskNotAuthorized(
+            task.TaskId, applicationId, task.SourceApplicationId, task.TargetApplicationId);
     }
 
     public async Task<TaskRecord?> GetAsync(string taskId, CancellationToken ct = default) =>
