@@ -1,6 +1,9 @@
 # WEN Sound Library 接入 WEN Audio Platform 1.0 接入规范（Step 5）
 
 > 对象：WEN Sound Library（未来首批接入方之一）｜ 版本：1.0.0 ｜ 状态：已冻结
+> 1.1 补充：Library 可继续只用 v1.0 资产 API；参与通用领域任务时增加
+> `CapabilityDeclaration("platform.task.initiate")` 与 `wen.audio.asset` 域声明。
+> 详见 `docs/Spec/universal-interface.md`。
 > 定位：Library 是**资产库的业务权威**（用户标签/收藏/描述/音效包），Platform 是**身份、事件、任务的基础设施**。
 
 ## 1. 职责边界（宪法 2/5：先划界再动工）

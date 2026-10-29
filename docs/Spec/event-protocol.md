@@ -1,6 +1,6 @@
-# WEN Audio Platform 1.0 — 事件协议规范
+# WEN Audio Platform 1.1 — 事件协议规范
 
-> 版本：1.0.0 ｜ Schema：1 ｜ 状态：已冻结（ADR-007）
+> 版本：1.1.0（1.0 事件语义不变 + DomainEvent）｜ Schema：1.0 / 1.1 ｜ 状态：已冻结（ADR-007/ADR-011）
 > 实现：`EventEnvelope`/Payload（`src/WEN.Audio.Contracts/EventsModel.cs`）、`EventStore`/`LoopGuard`/`EventDispatcher`（`src/WEN.Audio.Events/`）
 
 ## 1. 目标与不变量（宪法第 6 部分）
@@ -111,3 +111,19 @@ FolderChanged, LibraryChanged。
 - Integration：订阅推送/ACK/游标补拉/`GetMissedAllAsync` 断线补拉。
 - EventSimulator 场景：duplicate-idempotency（同键重放）、consumer-offline（离线补拉）、
   event-loop-guard（因果链拦截）、out-of-order-ack（乱序 ACK）。
+
+## 9. 1.1 通用领域事件（DomainEvent）
+
+`PublishDomainEvent` 写入 `EventType.DomainEvent`，信封新增：
+
+| 字段 | 说明 |
+|------|------|
+| `domain` | 事件所属域，如 `wen.audio.bus` |
+| `eventName` | 稳定事件名，如 `audio-bus.device-added` |
+| `subject` | 主体 `PlatformObjectRef`（可空） |
+| `objects` | 其他相关对象引用（可空） |
+| `schemaVersion` | 通用事件为 `1.1` |
+
+`assetId` 可空；Audio Bus 不创建 Sound Asset。同一应用内幂等键相同 → 返回原事件
+（原 `eventId`/`sequence`），不重复追加、不重复推送；幂等键按应用隔离。
+LoopGuard 对 `sourceApp|eventName|subject.id` 做因果链去重。

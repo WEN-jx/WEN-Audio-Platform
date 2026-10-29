@@ -1,6 +1,6 @@
-# WEN Audio Platform 1.0 — 错误码规范
+# WEN Audio Platform 1.1 — 错误码规范
 
-> 版本：1.0.0 ｜ 状态：已冻结
+> 版本：1.1.0（新增 -32060）｜ 状态：已冻结
 > 实现：`src/WEN.Audio.Contracts/JsonRpcModel.cs` → `ErrorCodes`
 
 ## 1. 结构
@@ -77,6 +77,12 @@
 | code | 名称 | 触发条件 |
 |------|------|----------|
 | -32050 | RATE_LIMITED | 超出单位时间调用配额 |
+
+### 2.8 通用域（v1.1，-32060）
+
+| code | 名称 | 触发条件 |
+|------|------|----------|
+| -32060 | EVENT_LOOP_DETECTED | 领域事件因果链命中 LoopGuard，拒绝重复自动响应 |
 
 ## 3. 码段分配规则（ADR-010：冻结）
 

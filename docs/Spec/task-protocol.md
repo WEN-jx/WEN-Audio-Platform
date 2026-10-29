@@ -1,6 +1,6 @@
-# WEN Audio Platform 1.0 — 任务交接协议规范
+# WEN Audio Platform 1.1 — 任务交接协议规范
 
-> 版本：1.0.0 ｜ 状态：已冻结（宪法第 7 部分）
+> 版本：1.1.0（1.0 资产任务不变 + DomainTask）｜ 状态：已冻结（宪法第 7 部分 / ADR-011）
 > 实现：`TaskManager`（`src/WEN.Audio.Tasks/`）、`TaskRecord`/`TaskStateMachine`（`src/WEN.Audio.Contracts/TasksModel.cs`）
 
 ## 1. 场景与角色
@@ -121,3 +121,15 @@ oldPath→newPath 与 Platform 记录一致、事件序列完整（TaskCreated�
 | CompleteTask | Running/WaitingForUser | Completed | -32021/-32023 |
 | FailTask | Running/WaitingForUser | Failed(→Recoverable) | -32021 |
 | CancelTask | 非终态 | Cancelled | -32021 |
+
+## 7. 1.1 通用领域任务（DomainTask）
+
+`TaskCreateRequest` 增加 `domain`、`taskName`、`inputObjects[]`、`schemaVersion?`；
+`TaskRecord` 增加 `domain`、`taskName`、`inputObjects[]`、`outputObjects[]`、`schemaVersion`；
+`TaskResult` 增加 `objectChanges[]`、`outputObjects[]`。
+
+- `type=DomainTask` 时 `taskName` 必填；具体语义由任务名定义（如 `audio-bus.capture-snapshot`）。
+- `inputObjects` / `outputObjects` 使用 `PlatformObjectRef`，不要求 Asset ID。
+- 资产任务继续使用 `inputAssets/outputAssets/changes`；两种模型可并存。
+- 状态机、目标应用校验、幂等与事件链保持不变。
+- 发起方需旧 `Organize`/`AssetManagement` 能力或 `platform.task.initiate` 声明。

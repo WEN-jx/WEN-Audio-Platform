@@ -1,30 +1,50 @@
-# WEN Audio Platform 1.0 — API 参考
+# WEN Audio Platform 1.1 — API 参考
 
-> 版本：1.0.0 ｜ 传输：Named Pipe + JSON-RPC 2.0（帧=单行 JSON + `\n`，上限 16MiB）
-> 方法名常量：`src/WEN.Audio.Contracts/JsonRpcModel.cs` → `Methods`（26 个，冻结）
-> 能力授权表：`src/WEN.Audio.Security/Security.cs` → `AuthorizationService`（方法→能力映射）
+> 版本：1.1.0 ｜ 传输：Named Pipe + JSON-RPC 2.0（帧=单行 JSON + `\n`，上限 16MiB）
+> 方法名常量：`src/WEN.Audio.Contracts/JsonRpcModel.cs` → `Methods`（28 个 Host 方法 + 1 个通知）
+> 能力授权表：`src/WEN.Audio.Security/Security.cs` → `AuthorizationService`（枚举能力 + 字符串声明按“或”合并）
+> 通用接口：`docs/Spec/universal-interface.md`；决策：`docs/ADR/ADR-011-universal-domain-interface.md`
 
 ## 0. 通用约定
 
 - 调用前必须 `RegisterApplication`；未注册调用业务方法 → `UNAUTHORIZED`。
 - 所有时间 ISO-8601 UTC；所有枚举字符串；null 字段省略（见《数据模型规范》§3）。
 - 通知：Host → 客户端 `PlatformEvent`（params = 完整 EventEnvelope）。
-- 幂等键：所有写方法接受可选 `idempotencyKey`，同键同参返回首次结果，同键异参报冲突。
+- 幂等键：所有写方法接受可选 `idempotencyKey`，同键同参返回首次结果；领域事件同键返回原事件。
+- 1.1 为增量协议：1.0 客户端仍可连接（`MinClientProtocolVersion = "1.0"`）；新方法/字段必须先探测。
 
-## 1. 连接与发现（5）
+## 1. 连接与发现（6）
 
 | 方法 | 参数 | 返回 | 所需能力 |
 |------|------|------|----------|
 | `Ping` | — | `{ pong, serverTime }` | 无 |
-| `RegisterApplication` | `applicationId, displayName, version, kind, capabilities[]` | `{ token, protocolVersion, serverTime }` | 无 |
-| `GetPlatformInfo` | — | `{ protocolVersion, contractVersion, hostVersion, minClientProtocolVersion, supportedMethods[], serverTime }` | 无 |
+| `RegisterApplication` | `applicationId, displayName, version, kind, capabilities[], protocolVersion?, domains[]?, capabilityDeclarations[]?` | `{ token, protocolVersion, serverTime }` | 无 |
+| `GetPlatformInfo` | — | `{ protocolVersion, contractVersion, hostVersion, minClientProtocolVersion, supportedMethods[], protocolFeatures[], serverTime }` | 无 |
 | `CheckCompatibility` | `clientProtocolVersion` | `{ compatible, minSupported, serverProtocolVersion, reason? }` | 无 |
-| `GetApplicationCapabilities` | — | `ApplicationCapabilities[]` | 无 |
+| `GetApplicationCapabilities` | — | `ApplicationCapabilities[]`（含域、能力声明、协议版本） | 无 |
+| `ListApplications` | — | `ApplicationCapabilities[]`（v1.1 应用发现别名） | 无 |
 
 **兼容规则**（CheckCompatibility）：主版本相同 且 客户端 ≥ `minClientProtocolVersion` → 兼容。
-（例：服务端 1.0/最低 1.0：客户端 1.0/1.5 兼容；0.9/2.0 不兼容。）
+（例：服务端 1.1/最低 1.0：客户端 1.0/1.1/1.5 兼容；0.9/2.0 不兼容。）
 
-## 2. 资产域（10）
+`ProtocolFeatures` 当前包括：`application-domains`、`capability-declarations`、
+`object-references`、`domain-events`、`domain-tasks`、`audio-bus`。
+
+## 2. 通用域（1.1）
+
+| 方法 | 参数 | 返回 | 所需能力 |
+|------|------|------|----------|
+| `PublishDomainEvent` | `DomainEventPublishRequest` | `EventEnvelope`（`eventType=DomainEvent`） | `platform.event.publish` 声明 |
+
+`DomainEventPublishRequest`：
+`domain, eventName, subject?, objects[], payload, correlationId?, causationId?, taskId?, idempotencyKey?`。
+
+- `subject` / `objects` 使用 `PlatformObjectRef { domain, type, id, applicationId?, displayName?, metadata? }`。
+- 不要求 `assetId`；Audio Bus 的设备/会话/路由/快照使用 `domain="wen.audio.bus"`。
+- 同一应用内同一 `idempotencyKey` 重复发布返回原 `eventId` / `sequence`，不重复追加，也不重复推送；
+  幂等键按应用隔离。
+
+## 3. 资产域（10）
 
 | 方法 | 参数 | 返回 | 所需能力 |
 |------|------|------|----------|
@@ -39,32 +59,38 @@
 | `PublishAsset` | `path, sourceAssetId, contentHash?, displayName?, tool?, parameters?, taskId?` | Asset（插件/DAW 发布产物，宪法 1.4） | Publish |
 | `UpdateAssetLocation` | `assetId, newPath, oldPath?, operationId?` | Asset（发 AssetMoved，**Asset ID 不变**） | Move / Rename |
 
-## 3. 事件域（2）
+> 资产域是 `wen.audio.asset` 的既有实现；1.1 不改变 Asset ID / Content ID / 资产事件语义。
+
+## 4. 事件域（3）
 
 | 方法 | 参数 | 返回 | 所需能力 |
 |------|------|------|----------|
 | `SubscribeEvents` | `fromSequence?`（重连补拉起点） | 确认 + 后续 `PlatformEvent` 推送 | 无（注册即可） |
 | `AcknowledgeEvent` | `sequence` | 推进本应用游标 | 无 |
+| `PublishDomainEvent` | 见 §2 | `EventEnvelope` | `platform.event.publish` |
 
 订阅走**独立连接**（SDK 自动管理）：推送与请求/响应分离，ACK 走控制连接。
 断线重连：SDK 以本地已 ACK 游标为 `fromSequence` 自动补拉，**至少一次**。
+1.0 客户端会收到 1.1 事件但可安全忽略未知字段；1.1 客户端应同时处理强类型事件与 `DomainEvent`。
 
-## 4. 任务域（7）
+## 5. 任务域（8）
 
 | 方法 | 参数 | 返回 | 所需能力 |
 |------|------|------|----------|
-| `CreateTask` | `TaskCreateRequest` | TaskRecord | Organize |
-| `AcceptTask` | `taskId` | TaskRecord | Organize |
-| `UpdateTaskStatus` | `taskId, status, waitingReason?` | TaskRecord | Organize |
-| `FailTask` | `taskId, error` | TaskRecord | Organize |
-| `CompleteTask` | `taskId, result, idempotencyKey` | TaskRecord（幂等） | Organize |
-| `GetTaskResult` | `taskId` | TaskResult | Organize |
-| `ListPendingTasks` | — | TaskRecord[]（本应用可接手） | Organize |
-| `CancelTask` | `taskId, reason?` | TaskRecord | Organize |
+| `CreateTask` | `TaskCreateRequest`（支持 `type=DomainTask`、`domain`、`taskName`、`inputObjects[]`） | TaskRecord | Organize / AssetManagement 或 `platform.task.initiate` |
+| `AcceptTask` | `taskId` | TaskRecord | 目标应用 |
+| `UpdateTaskStatus` | `taskId, status, waitingReason?` | TaskRecord | 目标应用 |
+| `FailTask` | `taskId, error` | TaskRecord | 目标应用 |
+| `CompleteTask` | `taskId, result, idempotencyKey` | TaskRecord（幂等） | 目标应用 |
+| `GetTaskResult` | `taskId` | TaskRecord / null | 无（注册即可） |
+| `ListPendingTasks` | — | TaskRecord[]（本应用可接手） | 无（注册即可） |
+| `CancelTask` | `taskId, reason?` | TaskRecord | 发起方 / Host |
 
+> 资产任务继续使用 `inputAssets/outputAssets/changes`；通用任务使用
+> `inputObjects/outputObjects/objectChanges`。两者可并存，但 DomainTask 不要求 Asset ID。
 > 注：CancelTask 仅发起方/Host 调用；执行方调用非目标任务 → `TASK_NOT_TARGETED_AT_YOU`。
 
-## 5. 操作域（1）
+## 6. 操作域（1）
 
 | 方法 | 参数 | 返回 | 所需能力 |
 |------|------|------|----------|
@@ -74,12 +100,15 @@
 `ReportOperation`/`CompleteOperationAsync(status=Completed/Failed/Aborted, details?)`
 → 对应 OperationStarted/Completed/Failed 事件。`batchId` 用于跨系统对账（Cleaner Operations.BatchId）。
 
-## 6. 错误返回
+## 7. 错误返回
 
 所有错误见《错误码规范》。未注册调用 → `-32001 UNAUTHORIZED`；
-越能力调用 → `-32003 CAPABILITY_DENIED`（Security 测试负向验证覆盖）。
+越能力调用 → `-32003 CAPABILITY_DENIED`；领域事件因果环 → `-32060 EVENT_LOOP_DETECTED`。
 
-## 7. SDK 对照（C#）
+## 8. SDK 对照（C#）
 
-`src/WEN.Audio.SDK/PlatformClient.cs` 提供对应强类型方法（连接注册 + 25 个 API + 事件订阅独立连接 + 自动补拉）。
+`src/WEN.Audio.SDK/PlatformClient.cs` 提供对应强类型方法：
+连接注册、应用发现、资产 API、`PublishDomainEventAsync`、`CreateDomainTaskAsync`、
+事件订阅独立连接、自动补拉，以及 `SupportsMethod` / `SupportsFeature` / `InvokeAsync<T>` 版本探测逃生舱。
+
 第三方语言接入见 `handoff/ThirdParty_Integration_Guide.md`（JSON-RPC over Named Pipe 可直接实现）。

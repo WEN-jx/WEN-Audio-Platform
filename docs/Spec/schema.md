@@ -1,7 +1,8 @@
-# WEN Audio Platform 1.0 — 数据库 Schema 规范
+# WEN Audio Platform 1.1 — 数据库 Schema 规范
 
-> Schema 版本：1（`SchemaStatements.CurrentSchemaVersion`）｜ 引擎：SQLite（WAL 模式）
+> Schema 版本：2（`SchemaStatements.CurrentSchemaVersion`）｜ 引擎：SQLite（WAL 模式）
 > 实现：`src/WEN.Audio.Storage/SchemaStatements.cs`、`PlatformDatabase.cs`、`MigrationRunner`
+> v2 迁移：`application-registration-document-v1`（`applications.document`，保存通用域/能力声明/协议版本）
 
 ## 1. 存储布局
 
@@ -99,7 +100,9 @@ PRAGMA（每次连接建立时应用，`PlatformDatabase.ApplyPragmas`）：
 ### 2.9 applications — 应用注册表
 
 `application_id` TEXT PK、`display_name`、`version`、`kind` INTEGER、
-`capabilities` TEXT（JSON 数组）、`registered_at`、`last_seen`。
+`capabilities` TEXT（JSON 数组，v1.0 兼容列）、`registered_at`、`last_seen`、
+`document` TEXT NULL（v2：完整 ApplicationRegistration 文档，含 protocolVersion / domains / capabilityDeclarations）；
+旧行 `document` 为 NULL 时回退读取 `capabilities` 列，不丢历史注册数据。
 
 ### 2.10 operations — 操作记录
 

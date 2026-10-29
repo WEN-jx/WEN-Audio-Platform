@@ -1,6 +1,6 @@
-# WEN Audio Platform 1.0 系统架构
+# WEN Audio Platform 系统架构（1.0 基线 + 1.1 通用接口）
 
-**版本：** 1.0（契约冻结版）｜ **日期：** 2026-10-12
+**版本：** 1.1（1.0 资产域 + v1.1 通用域）｜ **日期：** 2026-10-23
 
 ---
 
@@ -185,3 +185,34 @@ Running → Interrupted → Running（恢复）/ Failed
 | Cleaner SDK 接入 | NuGet/直接引用 WEN.Audio.SDK.dll | Cleaner 安装目录 |
 | Library | 基于 SDK 从零建设 | — |
 | 未来 AAX/剪映 | 经 SDK 或第三方语言客户端 | — |
+
+## 7. 1.1 通用域接口（Audio Bus / 未来应用）
+
+1.0 的资产域模型保持不变；1.1 在其上增加一层**域无关**的公共协议：
+
+```
+┌──────────────────────────────────────────────────────────────────┐
+│                    WEN Audio Platform Host 1.1                    │
+│  应用注册 / 域声明 / 能力声明 / 对象引用 / 领域事件 / 领域任务      │
+│  资产 API（wen.audio.asset）  ← 1.0 兼容，不改变 Asset ID 语义     │
+└───────────────┬───────────────────────┬──────────────────────────┘
+                │                       │
+      ┌─────────┴─────────┐   ┌─────────┴─────────┐   ┌──────────────┐
+      │ Cleaner           │   │ Library           │   │ Audio Bus    │
+      │ wen.audio.asset   │   │ wen.audio.asset   │   │ wen.audio.bus│
+      │ Asset ID          │   │ Asset ID          │   │ Device/Session│
+      └───────────────────┘   └───────────────────┘   │ Routing/Snapshot│
+                                                      └──────────────┘
+```
+
+- **域是身份边界**：`PlatformObjectRef { domain, type, id, ... }` 只做不透明引用。
+- **事件**：`EventType.DomainEvent` + `domain/eventName/subject/objects`，不要求 `assetId`。
+- **任务**：`TaskType.DomainTask` + `taskName/inputObjects/outputObjects/objectChanges`，不要求 `inputAssets`。
+- **能力**：v1.0 枚举 + v1.1 字符串声明；授权按“或”合并。
+- **版本**：`ProtocolVersion=1.1`，`MinClientProtocolVersion=1.0`；`GetPlatformInfo.ProtocolFeatures` 探测。
+- **持久化**：DB v2 仅新增 `applications.document`；事件/任务文档向后兼容。
+
+跨应用协作仍只走 Host 的 Task / Event 链路，不新增应用间直连 RPC。Platform 不可用时，
+各应用保留本地功能；平台不接管设备控制、不复制 Audio Bus 业务数据、不移动用户素材。
+
+详细协议：`docs/Spec/universal-interface.md`；决策：`docs/ADR/ADR-011-universal-domain-interface.md`。
