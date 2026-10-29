@@ -83,3 +83,18 @@
 
 工具类 `tools/MockCleaner`、`MockLibrary`、`MockAudioBus`、`ThirdPartyClient` 是**模拟客户端**，
 它们的通过**不能**等同于真实 Cleaner / Library / Audio Bus 接入成功。
+
+---
+
+## 附录 A：2026-10-29 质量加固记录（实现缺陷修复，非文档不符）
+
+| # | 缺陷 | 表现 | 处理 |
+|---|------|------|------|
+| A1 | SDK 事件订阅注册错位 | `SubscribeEventsAsync` 在**主管道**注册，却把那枚令牌拿到事件管道上 `Subscribe`。因 Host 按令牌全局查会话，功能凑巧可用，代价是每次订阅都在主管道留下一个永不使用的孤儿会话 | 注册与订阅都改在事件连接上完成，令牌取该连接自己的（`PlatformClient.RegisterAsync`） |
+| A2 | 会话只增不减 | `ApplicationRegistry._sessions` 从无删除路径，客户端每连一次就永久留一条会话，直到 Host 进程退出 | `PipeConnection.Token` + `ProtocolHandler.OnConnectionClosed` 在连接 finally 里回收；`ApplicationRegistry.Unregister` |
+| A3 | 性能测试污染工作区 | 每次跑测试都往 `reports/performance-results.md` 追加三行，`git status` 永远是脏的 | 改为写系统临时目录并打印到测试输出，报告由人工整理 |
+| A4 | 无调用方的公开成员 | `LoopGuard.TrackedChains`、`ApplicationStore.TouchAsync`、`EventDispatcher.SubscriptionCount`、`AuthorizationService.RequiresCapability` | 前三个删除；`RequiresCapability` 换成可枚举的 `MethodsWithRequirements`，供一致性测试使用 |
+| A5 | 方法清单可能漂移 | 加方法时忘了登记 `AllMethods()`，或登记了却没接进分发 switch，能力协商看着正常、真调才发现 | 新增 `MethodRegistryTests`：常量无重名、常量集 == `SupportedMethods`、授权表引用的方法都已登记、每个方法都真的被 Host 分发 |
+
+> 说明：A1/A2 属于会随运行时长累积的资源问题（会话数、内存），不是数据正确性问题；
+> 已用 `SessionLifecycleTests` 固定住"连一次接一次不留残留"的行为。

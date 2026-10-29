@@ -83,6 +83,7 @@ tools/TestRunner/bin/Debug/net10.0/TestRunner.exe all
 - `docs/Spec/api-reference.md` 33 个协议方法参考 + 能力授权表
 - `docs/Spec/schema.md` SQLite v3 schema（12 表）+ 迁移规则与迁移前备份
 - `docs/Spec/implementation-status.md` 实现状态对照（已实现/仅接口/未实现，附代码依据）
+- `docs/Reference/open-source-backing.md` 开源实现背书（StreamJsonRpc / MediaStore / beets / outbox / 迁移惯例 与本平台的逐项对照）
 
 ## 接入文档
 
