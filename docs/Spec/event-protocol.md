@@ -41,6 +41,36 @@ FolderChanged, LibraryChanged。
 
 > `FolderChanged`/`LibraryChanged` 的权威数据在来源应用，事件仅作变更通知（Platform 不复制库业务数据）。
 
+### 3.1 事件由哪个 API 产生
+
+订阅方常问的不是"有哪些事件"，而是"我监听的这个事件，到底谁会发、什么时候发"。
+下表是唯一权威映射；**表里写"无"的，不要写代码去等它**。
+
+| 事件 | 产生它的 API | 触发条件 / 备注 |
+|------|--------------|------------------|
+| AssetCreated | `CreateAsset`、`PublishAsset` | `PublishAsset` = 创建 + 派生版本 |
+| AssetMoved | `UpdateAssetLocation`、`MoveAssetFile` | 仅当新旧**目录不同** |
+| AssetRenamed | `UpdateAssetLocation`、`MoveAssetFile` | 仅当仅**文件名变化、目录不变**；载荷带 `oldFileName`/`newFileName` |
+| AssetMetadataChanged | `UpdateMetadata` | `changedFields` 列出实际改动字段；无改动也发，由消费方比对 |
+| AssetVersionCreated | `CreateAssetVersion`、`PublishAsset` | |
+| AssetRelationshipCreated | `CreateAssetVersion` | 仅当传了 `sourceAssetId`；与版本事件**同一事务**，sequence 紧随其后 |
+| AssetDeleted | **无** | 1.x 不提供删除资产的能力。文件消失用 `SetAssetFileState(Missing)`，资产身份保留 |
+| AssetRestored | **无** | 同上；`SetAssetFileState(Active)` 只回到可用，不产生事件 |
+| AssetHashUpdated | **无** | 1.x 没有"补算 / 修正已有资产哈希"的入口。哈希在 `AssetCreated` / `AssetVersionCreated` 的载荷里随内容身份携带 |
+| FolderChanged | **无专用入口** | 需要通知时用 `PublishDomainEvent`（类型为 `DomainEvent`），语义写在 `domain` + `eventName` |
+| LibraryChanged | **无专用入口** | 同上 |
+| OperationStarted | `ReportOperation`（不带 `operationId`） | |
+| OperationCompleted / OperationFailed | `ReportOperation`（带 `operationId`） | 由 `status` 决定发哪一个 |
+| TaskCreated | `CreateTask` | |
+| TaskAccepted | `AcceptTask`、`UpdateTaskStatus` | 后者推进到 Accepted 时也发 |
+| TaskCompleted | `CompleteTask` | |
+| TaskFailed | `FailTask` | |
+| TaskCancelled | `CancelTask` | |
+| DomainEvent | `PublishDomainEvent` | 通用域事件；`domain` + `eventName` 定义语义 |
+
+> 判定「改名还是移动」由 Platform 按规范化的目录比较决定，不看调用方猜测：
+> `MoveAssetFile` 的 `isRename` 传 `null`（默认）即交给平台判定，显式传值则以调用方为准。
+
 ## 4. 强类型 Payload（17 个）
 
 | 事件 | Payload 类型 | 关键字段 |

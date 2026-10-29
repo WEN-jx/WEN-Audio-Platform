@@ -71,7 +71,8 @@
 
 ### 5. 事件
 
-`MoveAssetFile` 按 `isRename` 分别发出 `AssetRenamed` / `AssetMoved`，载荷包含
+`MoveAssetFile` 按 `isRename` 分别发出 `AssetRenamed` / `AssetMoved`（`isRename` 省略时由平台
+按新旧目录是否相同自行判定，避免调用方漏传就把改名误报成移动），载荷包含
 `fileId`、`locationId`、`previousLocationId`、`previousPath`、`newPath`、`isRename`、`operationId`。
 接收方据此更新自己的位置记录，**不得**据此改变 AssetId。
 

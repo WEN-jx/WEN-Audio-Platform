@@ -36,7 +36,7 @@
 
 | 能力 | 代码位置 | 证据 |
 |------|----------|------|
-| 命名管道传输 + JSON-RPC 帧 | `Protocol/Framing.cs`、`PipeServer.cs` | Integration 20 例（真实管道） |
+| 命名管道传输 + JSON-RPC 帧 | `Protocol/Framing.cs`、`PipeServer.cs` | Integration 30 例（真实管道） |
 | SQLite 存储 + WAL + 单写入者 | `Storage/PlatformDatabase.cs` | Unit / Concurrency |
 | Schema 迁移 + 迁移前备份 | `Storage/Migrations.cs`、`MigrationBackup.cs` | Migration 10 例 |
 | 资产身份 AssetId | `Contracts/Ids.cs` | Unit 身份用例 |
@@ -50,6 +50,7 @@
 | 管道 DACL（仅当前用户） | `Security/Security.cs` | Security |
 | SDK（C#）+ 版本探测逃生舱 | `SDK/PlatformClient.cs` | Integration |
 | 1.1 通用域事件/任务 | `Protocol/PlatformServices.cs` | Integration / UniversalInterface |
+| **事件产生路径与"改名/移动"判定**（1.2 修正） | `Protocol/PlatformServices.cs`、`SDK/PlatformClient.cs` | Integration 4 例（`EventEmissionTests`） |
 
 ### 2.2 仅接口完成（有契约，无实现或只有部分实现）
 
@@ -71,6 +72,17 @@
 | 迁移期客户端连接协调（暂停/排空） | 靠启动顺序与单写入者保证，无显式握手 |
 | 备份保留按天数/容量 | 当前按份数（3 份） |
 | Cleaner / Library 侧的接入代码 | **属于后续阶段**，本轮不动两个应用的业务代码 |
+
+**事件侧的具体缺口**（事件类型在 `EventType` 枚举与 `event-protocol.md` §3 里都定义了，
+但 Platform 1.x **没有任何代码路径能产生它们**——不要写代码去等）：
+
+| 事件 | 为什么发不出来 |
+|------|----------------|
+| `AssetDeleted` / `AssetRestored` | 没有"删除资产 / 恢复资产"的 API。文件消失请用 `SetAssetFileState(Missing)`，资产身份保留；这是刻意的——资产是逻辑实体，多位置下"某个位置的文件夹没了"不等于"素材被删了" |
+| `AssetHashUpdated` | 没有"补算 / 修正已有资产哈希"的入口。新建与建版本时哈希随 `AssetCreated` / `AssetVersionCreated` 载荷携带 |
+| `FolderChanged` / `LibraryChanged` | 没有专用入口。需要通知时用 `PublishDomainEvent`（事件类型为 `DomainEvent`），语义写在 `domain` + `eventName` |
+
+对应地，**已确认会发出的**事件及其产生 API 见 `event-protocol.md` §3.1（含触发条件）。
 
 ## 3. 验证方式说明（避免"看起来通过"）
 
@@ -95,6 +107,12 @@
 | A3 | 性能测试污染工作区 | 每次跑测试都往 `reports/performance-results.md` 追加三行，`git status` 永远是脏的 | 改为写系统临时目录并打印到测试输出，报告由人工整理 |
 | A4 | 无调用方的公开成员 | `LoopGuard.TrackedChains`、`ApplicationStore.TouchAsync`、`EventDispatcher.SubscriptionCount`、`AuthorizationService.RequiresCapability` | 前三个删除；`RequiresCapability` 换成可枚举的 `MethodsWithRequirements`，供一致性测试使用 |
 | A5 | 方法清单可能漂移 | 加方法时忘了登记 `AllMethods()`，或登记了却没接进分发 switch，能力协商看着正常、真调才发现 | 新增 `MethodRegistryTests`：常量无重名、常量集 == `SupportedMethods`、授权表引用的方法都已登记、每个方法都真的被 Host 分发 |
+| A6 | 改名被误报成移动 | `UpdateAssetLocation`（Cleaner/Library 实际调用的老路径）无论只是改名还是真搬了目录，一律发 `AssetMoved`。结果 `AssetRenamed` 在真实应用路径上**永不产生**，Library V3 的"重命名同步"根本没有可用事件 | 按规范化后的目录是否相同判定：目录不变发 `AssetRenamed`（带 `oldFileName`/`newFileName`），变了才发 `AssetMoved`（`BuildLocationChangedEvent`） |
+| A7 | `isRename` 靠调用方自述 | `AssetFileMoveRequest.IsRename` 是 `bool` 默认 `false`，漏传就把改名当成移动，且平台无从察觉 | 改 `bool?`：`null`（默认）由平台按目录判定，显式传值以调用方为准。SDK 参数同步改可空 |
+| A8 | 关系建了但不发事件 | `CreateAssetVersion` 在 `sourceAssetId` 非空时新建了 `AssetRelationship` 并写进资产，却只发 `AssetVersionCreated`。消费方只能靠翻版本载荷去猜关系 | 同一写事务里追加 `AssetRelationshipCreated`，两条事件都投递，sequence 保证先后 |
 
 > 说明：A1/A2 属于会随运行时长累积的资源问题（会话数、内存），不是数据正确性问题；
 > 已用 `SessionLifecycleTests` 固定住"连一次接一次不留残留"的行为。
+> A6–A8 属于"事件类型发错或缺失"——调用方照样拿到成功响应，只有消费者会做错事，
+> 因此必须靠测试钉住：`EventEmissionTests` 4 例覆盖同目录改名、跨目录移动、
+> 缺省 `isRename` 的判定、派生版本的双事件（含 sequence 先后与关系可查回）。

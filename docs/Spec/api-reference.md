@@ -80,6 +80,9 @@
 - `BindAssetFile` 幂等：同一 (资产, 路径) 返回同一 `fileId` / `locationId`。
 - 路径已属于**另一个资产** → `ASSET_FILE_PATH_CONFLICT`，不静默改绑。
 - `MoveAssetFile` 保持 `fileId` 不变，产生新 `locationId`，旧行转 `state=Superseded`（历史可查）。
+- `MoveAssetFile` 的 `isRename` 省略时由 Platform 判定（规范化后比较新旧目录是否相同）；
+  显式传值则以调用方为准。事件类型据此选择 `AssetRenamed` 或 `AssetMoved`。
+  同理 `UpdateAssetLocation` 也按目录是否变化自动选择事件类型，不依赖调用方声明。
 - 路径必须为绝对路径；相对路径 → `INVALID_PARAMS`。
 - 一个资产可有多个文件（多副本），因此 `assetId` 不唯一。
 
