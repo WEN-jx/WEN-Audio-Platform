@@ -85,6 +85,19 @@ FolderChanged, LibraryChanged。
 - **补拉**：断线重连或收到乱序 ACK 时，消费者可请求拉取游标之后的事件
   （`ReadForConsumerAsync(source_app, sequence > cursor)`），**至少一次**投递。
 
+### 5.2a 在线投递失败与重试（v1.2 / ADR-014）
+
+| 项 | 规则 |
+|----|------|
+| 重试次数 | 单条事件对单个订阅者最多 3 次（`EventDeliveryOptions.MaxAttempts`） |
+| 退避 | 50ms 起，按 2 倍递增，单次上限 500ms |
+| 失败留痕 | 重试耗尽后写 `event_delivery_failures`（事件+应用唯一），并输出到 Host 标准错误 |
+| 恢复清除 | 后续投递成功即删除该行，不残留"已恢复仍显示失败" |
+| 语义 | 投递失败只影响**实时性**；事件本体在 `events` 日志中，重连按游标补拉（至少一次） |
+| 查询 | `GetDeliveryFailures(applicationId?)` 只读方法 |
+
+> 不做无限重试，也不承诺 exactly-once：一次管道抖动不应放大成长时间阻塞。
+
 ### 5.3 幂等约束（消费者必须遵守）
 
 1. 同一 `IdempotencyKey` 的破坏性动作（移动/删除/合并）不得执行两次。
@@ -105,7 +118,7 @@ FolderChanged, LibraryChanged。
 - payload 只增字段不删不改；删除=新事件类型。旧消费者忽略未知字段（Extensions 保留）。
 - 破坏性变更必须新版本号 + 旧版本并行支持一个主版本周期。
 
-## 8. 测试覆盖（已实现）
+## 8. 测试覆盖（已实现，2026-10-29 实测）
 
 - Unit：EventId 生成、LoopGuard 链去重、信封序列化往返。
 - Integration：订阅推送/ACK/游标补拉/`GetMissedAllAsync` 断线补拉。

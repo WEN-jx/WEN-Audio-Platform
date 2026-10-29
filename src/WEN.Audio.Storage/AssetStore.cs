@@ -165,8 +165,28 @@ public sealed class AssetStore
 
         if (!string.IsNullOrWhiteSpace(q.Tag))
         {
-            Add("a.document LIKE $tag");
-            cmd.Parameters.AddWithValue("$tag", $"%\"name\":\"{q.Tag}\"%");
+            Add(@"a.document LIKE $tag ESCAPE '\'");
+            cmd.Parameters.AddWithValue("$tag", $"%\"name\":\"{EscapeLike(q.Tag)}\"%");
+        }
+
+        // v1.2：这两个过滤器此前在文档里声明、在代码里被静默忽略（会返回错误结果集）。
+        // 现在按 document 原文匹配实现——可用但非索引加速，扫描范围受 assets 行数限制。
+        if (q.LibraryIds is { Count: > 0 })
+        {
+            var parts = new List<string>();
+            for (var i = 0; i < q.LibraryIds.Count; i++)
+            {
+                parts.Add($"a.document LIKE $lib{i} ESCAPE '\\'");
+                cmd.Parameters.AddWithValue($"$lib{i}", $"%\"libraryId\":\"{EscapeLike(q.LibraryIds[i])}\"%");
+            }
+
+            Add("(" + string.Join(" OR ", parts) + ")");
+        }
+
+        if (!string.IsNullOrWhiteSpace(q.CategoryId))
+        {
+            Add(@"a.document LIKE $cat ESCAPE '\'");
+            cmd.Parameters.AddWithValue("$cat", $"%\"categoryId\":\"{EscapeLike(q.CategoryId)}\"%");
         }
 
         var whereSql = where.Count > 0 ? "WHERE " + string.Join(" AND ", where) : string.Empty;
@@ -205,6 +225,10 @@ public sealed class AssetStore
             PageSize = pageSize,
         };
     }
+
+    /// <summary>转义 LIKE 元字符，避免用户输入里的 % / _ 变成通配符。</summary>
+    private static string EscapeLike(string value) =>
+        value.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
 
     private static async Task<int> CountAsync(SqliteConnection connection, string whereSql, SqliteCommand source)
     {

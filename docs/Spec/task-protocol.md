@@ -34,7 +34,7 @@ Platform 只记录位置与事件。
 | `parentTaskId` | string? | 父任务（拆分派发） |
 | `waitingReason` | string? | WaitingForUser 的人类可读原因 |
 
-## 3. 协议方法（7 个）
+## 3. 协议方法（8 个）
 
 ### 3.1 CreateTask（发起方）
 
@@ -47,6 +47,22 @@ Platform 只记录位置与事件。
 
 参数：无（Host 按调用者注册身份过滤 `targetApp = 本应用` 且 `IsClaimable`）。
 返回：Created/Pending 任务列表。**轮询+事件双通道**：推荐先 ListPendingTasks 再订阅事件。
+
+### 3.2a 授权模型（v1.2 / ADR-014）
+
+任务只有两个参与方：**发起方**（`sourceApp`）与**执行方**（`targetApp`）。状态变更只允许参与方：
+
+| 操作 | 允许谁 | 越权返回 |
+|------|--------|----------|
+| AcceptTask / UpdateTaskStatus / CompleteTask | 仅执行方 | `TASK_NOT_TARGETED_AT_YOU(-32022)` |
+| FailTask | 仅执行方 | `TASK_NOT_TARGETED_AT_YOU(-32022)` |
+| CancelTask | 发起方 或 执行方 | `TASK_NOT_AUTHORIZED(-32024)` |
+| GetTaskResult | 参与方 | `TASK_NOT_AUTHORIZED(-32024)` |
+
+- **发起方不能判失败**：想放弃请 `CancelTask`。失败是执行方对现实的陈述，不能由未执行方代填。
+- **执行方可以取消**：拒绝执行是合法结果。
+- 无 Host 特权绕过（1.1 文档中"CancelTask 由发起方 / Host 调用"的说法已作废）。
+- `FailTask` / `CancelTask` 在已是目标状态时幂等返回，不报错、不追加事件。
 
 ### 3.3 AcceptTask（执行方）
 
@@ -105,7 +121,7 @@ oldPath→newPath 与 Platform 记录一致、事件序列完整（TaskCreated�
 
 | 场景 | 协议行为 |
 |------|----------|
-| Cleaner 执行中崩溃 | 任务停留 Running；重新上线后 ListPendingTasks 不可见 → 需发起方 CancelTask 或 Cleaner 以 Recoverable 恢复 |
+| Cleaner 执行中崩溃 | 任务停留 Running；重新上线后 ListPendingTasks 不可见 → 发起方 CancelTask，或执行方以 Recoverable 恢复 |
 | CompleteTask 重复提交（同键） | 幂等返回首次结果，不重复事件 |
 | CompleteTask 重复提交（不同参数同键） | TASK_IDEMPOTENCY_CONFLICT |
 | 目标不存在/未注册 | TASK_NOT_TARGETED_AT_YOU / APPLICATION_NOT_REGISTERED |
@@ -119,8 +135,8 @@ oldPath→newPath 与 Platform 记录一致、事件序列完整（TaskCreated�
 | AcceptTask | Created/Pending | Accepted | -32020/-32021/-32022 |
 | UpdateTaskStatus | Accepted/Running | Running/WaitingForUser/Interrupted | -32021 |
 | CompleteTask | Running/WaitingForUser | Completed | -32021/-32023 |
-| FailTask | Running/WaitingForUser | Failed(→Recoverable) | -32021 |
-| CancelTask | 非终态 | Cancelled | -32021 |
+| FailTask | Running/WaitingForUser | Failed(→Recoverable) | -32021/-32022（仅执行方） |
+| CancelTask | 非终态 | Cancelled | -32021/-32024（仅参与方） |
 
 ## 7. 1.1 通用领域任务（DomainTask）
 

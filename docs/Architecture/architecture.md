@@ -1,6 +1,12 @@
-# WEN Audio Platform 系统架构（1.0 基线 + 1.1 通用接口）
+# WEN Audio Platform 系统架构（1.0 基线 + 1.1 通用接口 + 1.2 文件身份与可靠性）
 
-**版本：** 1.1（1.0 资产域 + v1.1 通用域）｜ **日期：** 2026-10-23
+**版本：** 1.2（1.0 资产域 + 1.1 通用域 + 1.2 文件身份/授权/投递可靠性）｜ **日期：** 2026-10-29
+
+> 1.2 增量（详见 ADR-012/013/014）：
+> 1. `Contracts` 增加 `FileId` / `LocationId` / `AssetFileRecord`；
+> 2. `Storage` 增加 `asset_file_map`、`event_delivery_failures` 两表与迁移前备份；
+> 3. `Tasks` 的任务状态变更改为参与方授权（发起方/执行方），越权返回 `TASK_NOT_AUTHORIZED`；
+> 4. `Events` 派发增加有限重试与失败记录，`GetDeliveryFailures` 可查。
 
 ---
 

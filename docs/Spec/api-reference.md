@@ -1,17 +1,19 @@
-# WEN Audio Platform 1.1 — API 参考
+# WEN Audio Platform 1.2 — API 参考
 
-> 版本：1.1.0 ｜ 传输：Named Pipe + JSON-RPC 2.0（帧=单行 JSON + `\n`，上限 16MiB）
-> 方法名常量：`src/WEN.Audio.Contracts/JsonRpcModel.cs` → `Methods`（28 个 Host 方法 + 1 个通知）
+> 版本：1.2.0 ｜ 协议：1.2（最低客户端 1.0）｜ 传输：Named Pipe + JSON-RPC 2.0（帧=单行 JSON + `\n`，上限 16MiB）
+> 方法名常量：`src/WEN.Audio.Contracts/JsonRpcModel.cs` → `Methods`（33 个 Host 方法 + 1 个通知）
 > 能力授权表：`src/WEN.Audio.Security/Security.cs` → `AuthorizationService`（枚举能力 + 字符串声明按“或”合并）
 > 通用接口：`docs/Spec/universal-interface.md`；决策：`docs/ADR/ADR-011-universal-domain-interface.md`
 
 ## 0. 通用约定
 
-- 调用前必须 `RegisterApplication`；未注册调用业务方法 → `UNAUTHORIZED`。
+- 调用前必须 `RegisterApplication`；缺令牌或令牌无效 → `TOKEN_INVALID(-32002)`
+  （注：`UNAUTHORIZED(-32001)` 保留给"有令牌但身份不被接受"的场景，当前无路径返回它）。
 - 所有时间 ISO-8601 UTC；所有枚举字符串；null 字段省略（见《数据模型规范》§3）。
 - 通知：Host → 客户端 `PlatformEvent`（params = 完整 EventEnvelope）。
 - 幂等键：所有写方法接受可选 `idempotencyKey`，同键同参返回首次结果；领域事件同键返回原事件。
-- 1.1 为增量协议：1.0 客户端仍可连接（`MinClientProtocolVersion = "1.0"`）；新方法/字段必须先探测。
+- 1.x 为增量协议：1.0 客户端仍可连接（`MinClientProtocolVersion = "1.0"`）；新方法/字段必须先探测
+  （`SupportsMethod` / `SupportsFeature`）。
 
 ## 1. 连接与发现（6）
 
@@ -20,15 +22,16 @@
 | `Ping` | — | `{ pong, serverTime }` | 无 |
 | `RegisterApplication` | `applicationId, displayName, version, kind, capabilities[], protocolVersion?, domains[]?, capabilityDeclarations[]?` | `{ token, protocolVersion, serverTime }` | 无 |
 | `GetPlatformInfo` | — | `{ protocolVersion, contractVersion, hostVersion, minClientProtocolVersion, supportedMethods[], protocolFeatures[], serverTime }` | 无 |
-| `CheckCompatibility` | `clientProtocolVersion` | `{ compatible, minSupported, serverProtocolVersion, reason? }` | 无 |
+| `CheckCompatibility` | `clientProtocolVersion` | `{ compatible, protocolVersion, minClientProtocolVersion, reason? }` | 无 |
 | `GetApplicationCapabilities` | — | `ApplicationCapabilities[]`（含域、能力声明、协议版本） | 无 |
 | `ListApplications` | — | `ApplicationCapabilities[]`（v1.1 应用发现别名） | 无 |
 
 **兼容规则**（CheckCompatibility）：主版本相同 且 客户端 ≥ `minClientProtocolVersion` → 兼容。
-（例：服务端 1.1/最低 1.0：客户端 1.0/1.1/1.5 兼容；0.9/2.0 不兼容。）
+（例：服务端 1.2/最低 1.0：客户端 1.0/1.1/1.2 兼容；0.9/2.0 不兼容。）
 
-`ProtocolFeatures` 当前包括：`application-domains`、`capability-declarations`、
-`object-references`、`domain-events`、`domain-tasks`、`audio-bus`。
+`ProtocolFeatures` 当前包括（8 项）：`application-domains`、`capability-declarations`、
+`object-references`、`domain-events`、`domain-tasks`、`audio-bus`、
+`file-identity`（1.2）、`delivery-tracking`（1.2）。
 
 ## 2. 通用域（1.1）
 
@@ -51,7 +54,7 @@
 | `GetAsset` | `assetId` | Asset / null | Search |
 | `ResolveAsset` | `assetId` | `AssetLocationResolveResult`（身份→当前位置） | Search / Resolve |
 | `SearchAssets` | `AssetSearchQuery` | `PagedResult<Asset>` | Search |
-| `GetAssetLocation` | `assetId` | `AssetLocation[]` | Search |
+| `GetAssetLocation` | `assetId` | `AssetLocationResolveResult`（`assetId, state, contentId?, locations[], primaryPath?`） | Search |
 | `GetAssetRelationships` | `assetId` | `AssetRelationship[]` | Search |
 | `CreateAsset` | `AssetDraft` | Asset（发 AssetCreated） | AssetManagement |
 | `UpdateMetadata` | `assetId, metadata?, user?, idempotencyKey?` | Asset（发 AssetMetadataChanged） | Tag |
@@ -60,6 +63,25 @@
 | `UpdateAssetLocation` | `assetId, newPath, oldPath?, operationId?` | Asset（发 AssetMoved，**Asset ID 不变**） | Move / Rename |
 
 > 资产域是 `wen.audio.asset` 的既有实现；1.1 不改变 Asset ID / Content ID / 资产事件语义。
+
+## 3b. 公共文件身份（1.2 / ADR-012）
+
+| 方法 | 参数 | 返回 | 所需能力 |
+|------|------|------|----------|
+| `BindAssetFile` | `assetId, path, contentHash?, fileSize?` | `AssetFileRecord`（幂等） | AssetManagement / Organize / Scan |
+| `MoveAssetFile` | `fileId, newPath, isRename?, operationId?, contentHash?, fileSize?` | `AssetFileRecord`（发 AssetRenamed 或 AssetMoved） | Rename / Move / Organize / AssetManagement |
+| `ListAssetFiles` | `assetId, includeHistory?`（默认 true） | `AssetFileRecord[]` | Search / Resolve / AssetManagement / Scan / Organize |
+| `GetAssetFileByPath` | `path` | `{ found, file? }` | Search / Resolve / AssetManagement / Scan / Organize |
+
+`AssetFileRecord`：`fileId, assetId, locationId, path, state, contentHash?, fileSize?, createdAt, updatedAt`。
+
+规则：
+
+- `BindAssetFile` 幂等：同一 (资产, 路径) 返回同一 `fileId` / `locationId`。
+- 路径已属于**另一个资产** → `ASSET_FILE_PATH_CONFLICT`，不静默改绑。
+- `MoveAssetFile` 保持 `fileId` 不变，产生新 `locationId`，旧行转 `state=Superseded`（历史可查）。
+- 路径必须为绝对路径；相对路径 → `INVALID_PARAMS`。
+- 一个资产可有多个文件（多副本），因此 `assetId` 不唯一。
 
 ## 4. 事件域（3）
 
@@ -80,15 +102,17 @@
 | `CreateTask` | `TaskCreateRequest`（支持 `type=DomainTask`、`domain`、`taskName`、`inputObjects[]`） | TaskRecord | Organize / AssetManagement 或 `platform.task.initiate` |
 | `AcceptTask` | `taskId` | TaskRecord | 目标应用 |
 | `UpdateTaskStatus` | `taskId, status, waitingReason?` | TaskRecord | 目标应用 |
-| `FailTask` | `taskId, error` | TaskRecord | 目标应用 |
-| `CompleteTask` | `taskId, result, idempotencyKey` | TaskRecord（幂等） | 目标应用 |
-| `GetTaskResult` | `taskId` | TaskRecord / null | 无（注册即可） |
-| `ListPendingTasks` | — | TaskRecord[]（本应用可接手） | 无（注册即可） |
-| `CancelTask` | `taskId, reason?` | TaskRecord | 发起方 / Host |
+| `FailTask` | `taskId, error` | TaskRecord（幂等） | **仅执行方** |
+| `CompleteTask` | `taskId, result, idempotencyKey` | TaskRecord（幂等） | **仅执行方** |
+| `GetTaskResult` | `taskId` | TaskRecord / null | **仅参与方**（发起方或执行方） |
+| `ListPendingTasks` | — | TaskRecord[]（目标是本应用的待接手任务） | 无（注册即可） |
+| `CancelTask` | `taskId, reason?` | TaskRecord（幂等） | **发起方或执行方** |
 
 > 资产任务继续使用 `inputAssets/outputAssets/changes`；通用任务使用
 > `inputObjects/outputObjects/objectChanges`。两者可并存，但 DomainTask 不要求 Asset ID。
-> 注：CancelTask 仅发起方/Host 调用；执行方调用非目标任务 → `TASK_NOT_TARGETED_AT_YOU`。
+> 授权规则（ADR-014）：任务状态只能由参与方改动。发起方与执行方都可 `CancelTask`；
+> `FailTask` 仅执行方（发起方想放弃请用 Cancel）；非参与方一律 `TASK_NOT_AUTHORIZED(-32024)`，
+> 目标不匹配时 `TASK_NOT_TARGETED_AT_YOU(-32022)`。无 Host 特权绕过。
 
 ## 6. 操作域（1）
 
@@ -102,8 +126,9 @@
 
 ## 7. 错误返回
 
-所有错误见《错误码规范》。未注册调用 → `-32001 UNAUTHORIZED`；
-越能力调用 → `-32003 CAPABILITY_DENIED`；领域事件因果环 → `-32060 EVENT_LOOP_DETECTED`。
+所有错误见《错误码规范》。令牌缺失/无效 → `-32002 TOKEN_INVALID`；
+越能力调用 → `-32003 CAPABILITY_DENIED`；越权改任务 → `-32024 TASK_NOT_AUTHORIZED`；
+路径已绑定其他资产 → `-32071 ASSET_FILE_PATH_CONFLICT`；领域事件因果环 → `-32060 EVENT_LOOP_DETECTED`。
 
 ## 8. SDK 对照（C#）
 

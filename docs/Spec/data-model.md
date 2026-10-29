@@ -1,6 +1,7 @@
-# WEN Audio Platform 1.0 — 数据模型规范
+# WEN Audio Platform 1.2 — 数据模型规范
 
-> 版本：1.0.0 ｜ 协议：1.0 ｜ Schema：1 ｜ 状态：已冻结（与 `WEN.Audio.Contracts` 同步）
+> 版本：1.2.0 ｜ 协议：1.2（最低客户端 1.0）｜ Schema：3 ｜ 状态：1.x 内冻结，1.2 为增量扩展
+> 1.2 增量：新增 `FileId` / `LocationId` / `AssetFileRecord`（ADR-012），既有字段语义不变
 >
 > 本文档是 Platform 的**唯一权威数据模型定义**。实现以 `src/WEN.Audio.Contracts/AssetModel.cs` 为准；
 > 若两者冲突，以代码为准并修订本文档。
@@ -78,7 +79,25 @@
 **关键规则**：路径变化（PathChanged）**不产生新版本的文件内容**，只更新 location；
 内容变化（ContentChanged）必须带 `contentSnapshot`；派生（Derived）必须带 `sourceAssetId`。
 
-### 2.5 AssetRelationship（资产关系）
+### 2.5a FileId / LocationId / AssetFileRecord（1.2 / ADR-012）
+
+| 对象 | 字段 | 说明 |
+|------|------|------|
+| `FileId` | UUIDv7 字符串 | **物理文件身份**。分配后不变：重命名、移动、换盘都保持同一 FileId |
+| `LocationId` | UUIDv7 字符串 | **位置身份**：一次"某文件在某路径"的事实。位置变化产生新值，旧值留作历史 |
+| `AssetFileRecord` | `fileId, assetId, locationId, path, state, contentHash?, fileSize?, createdAt, updatedAt` | 映射行（存 `asset_file_map`） |
+| `AssetFileState` | `Active / Missing / Superseded / OfflineVolume` | 当前 / 缺失 / 历史 / 卷离线 |
+
+基数关系：`Asset 1 — N File`（同一内容的多个物理副本），`File 1 — N Location`（历史位置）。
+任一时刻每个文件只有一条 `Active`；同一路径同一时刻只能绑定一个文件（部分唯一索引保证）。
+
+规则：
+
+- 路径**不是**身份：`path` 只用于定位，重命名不改变 `FileId`。
+- 文件暂时不可访问 → 状态置 `Missing`，**身份与元数据保留**，不得据此删除资产。
+- 路径已绑定到另一个资产 → 拒绝（`ASSET_FILE_PATH_CONFLICT`），不静默改绑。
+
+### 2.5b AssetRelationship（资产关系）
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
@@ -95,7 +114,10 @@ Platform **不复制库业务数据**，只保存引用：`libraryId`（外部�
 ### 2.7 AssetDraft（创建输入）/ AssetSearchQuery（检索输入）/ PagedResult（分页）
 
 - `AssetDraft`：`locations[]`（至少一个）、`contentHash`、`hashStatus`、`metadata`、`user`、`sourceAssetId`、`libraries`、`initialState`。
-- `AssetSearchQuery`：`text`/`fileName`（模糊 LIKE，path 用 COLLATE NOCASE）、`contentId`、`assetId`、`states[]`、`libraryIds[]`、`tag`、`categoryId`、`page`（从 1 起）、`pageSize`（默认 50）。
+- `AssetSearchQuery`：`text`/`fileName`（模糊 LIKE，path 用 COLLATE NOCASE）、`contentId`、`assetId`、
+  `states[]`、`libraryIds[]`、`tag`、`categoryId`、`page`（从 1 起）、`pageSize`（默认 50，上限 500）。
+  - 1.2 起 `libraryIds[]` 与 `categoryId` **真的生效**（此前契约里有、存储层静默忽略）。
+  - 它们是按 `document` 原文 LIKE 匹配实现的，**非索引加速**；数据量大时应改为独立投影列。
 - `PagedResult<T>`：`items`、`totalCount`、`page`、`pageSize`。
 
 ### 2.8 与 Cleaner 数据模型的映射（实测基础，Stage 0 审计）
@@ -107,6 +129,8 @@ Platform **不复制库业务数据**，只保存引用：`libraryId`（外部�
 | `LibraryRef.LibraryId` | `Libraries.Id` | 文本化引用 |
 | `AssetLocation.Path` | `Files.FullPath` | 位置，非身份 |
 | Platform 无对等 | `Files.LibraryId` | 库归属经 LibraryRef 表达 |
+| `FileId` (UUIDv7) | `Files.Id`（自增整数） | **需 Cleaner 增一列存 FileId**（后续阶段），不重建表 |
+| `LocationId` | 无（`FullPath` 即位置） | 由 Platform 分配，Cleaner 侧仅需在移动/重命名时上报 |
 
 ## 3. 序列化约定（JsonDefaults.Wire）
 
@@ -128,3 +152,6 @@ Platform **不复制库业务数据**，只保存引用：`libraryId`（外部�
 | INV-4 | `extension` 字段必须原文保留 | 反序列化保碑（ADR-010） |
 | INV-5 | AI 来源元数据必须标 `MetadataSource.Ai` | 禁止冒充 User |
 | INV-6 | `hash_status != Computed` 时 hash 不得作为去重依据 | 应用层约定 |
+| INV-7 | 同一路径任一时刻只有一条 `Active` 文件绑定（1.2） | 部分唯一索引拒绝 |
+| INV-8 | 移动/重命名不得改变 `FileId`（1.2） | `MoveAssetFile` 复用 fileId；测试覆盖 |
+| INV-9 | 历史位置行永久保留，不得因更新而删除（1.2） | 迁移只新增行，不物理删除 |
