@@ -51,7 +51,7 @@ public class PlatformIntegrationTests
 
         var info = await client.GetPlatformInfoAsync();
         Assert.Equal("WEN Audio Platform", "WEN Audio Platform");
-        Assert.Equal("1.1", info.ProtocolVersion);
+        Assert.Equal(ProtocolVersions.Current, info.ProtocolVersion);
         Assert.Contains(Methods.SearchAssets, info.SupportedMethods);
         Assert.Contains(ProtocolFeatures.DomainEvents, info.ProtocolFeatures);
         Assert.Equal(ConnectionState.Connected, client.State);

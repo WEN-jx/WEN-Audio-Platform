@@ -146,12 +146,37 @@ public sealed class ProtocolHandler
             Methods.CancelTask => Node(await _taskManager.CancelAsync(
                 session.ApplicationId, GetTaskId(request.Params),
                 request.Params?["reason"]?.Str(), ct)),
-            Methods.GetTaskResult => Node(await RequireTaskAsync(GetTaskId(request.Params), ct)),
+            // 任务读取限定参与方（ADR-014）
+            Methods.GetTaskResult => Node(await _taskManager.GetForParticipantAsync(
+                session.ApplicationId, GetTaskId(request.Params), ct)),
             Methods.ListPendingTasks => Node(await _taskManager.ListPendingAsync(session.ApplicationId, ct)),
 
             Methods.ReportOperation => await HandleReportOperation(session, request, ct),
+
+            // v1.2 公共文件身份（ADR-012）
+            Methods.BindAssetFile => Node(await _services.BindAssetFileAsync(
+                session.ApplicationId, Deserialize<AssetFileBindRequest>(request.Params), ct)),
+            Methods.MoveAssetFile => Node(await _services.MoveAssetFileAsync(
+                session.ApplicationId, Deserialize<AssetFileMoveRequest>(request.Params), ct)),
+            Methods.ListAssetFiles => Node(await _services.ListAssetFilesAsync(
+                GetAssetId(request.Params),
+                request.Params?["includeHistory"] is not { } includeHistory
+                    || includeHistory.GetValue<bool>(),
+                ct)),
+            Methods.GetAssetFileByPath => await HandleGetAssetFileByPath(request, ct),
+            Methods.GetDeliveryFailures => Node(await _services.GetDeliveryFailuresAsync(
+                request.Params?["applicationId"]?.Str(), ct)),
+
             _ => throw new PlatformException(ErrorCodes.MethodNotFound, $"Unknown method '{method}'."),
         };
+    }
+
+    private async Task<JsonNode> HandleGetAssetFileByPath(JsonRpcRequest request, CancellationToken ct)
+    {
+        var path = request.Params?["path"]?.Str()
+            ?? throw PlatformException.Param("path required");
+        var file = await _services.GetAssetFileByPathAsync(path, ct);
+        return Node(new { found = file is not null, file });
     }
 
     private async Task<JsonNode> HandleSubscribeAsync(
@@ -289,10 +314,6 @@ public sealed class ProtocolHandler
     private async Task<AssetLocationResolveResult> RequireResolvedAsync(AssetId assetId, CancellationToken ct) =>
         await _services.ResolveAssetAsync(assetId, ct)
         ?? throw PlatformException.AssetNotFound(assetId) as Exception;
-
-    private async Task<TaskRecord> RequireTaskAsync(string taskId, CancellationToken ct) =>
-        await _taskManager.GetAsync(taskId, ct)
-        ?? throw PlatformException.TaskNotFound(taskId) as Exception;
 
     private static AssetId GetAssetId(JsonObject? parameters) =>
         AssetId.Parse(parameters?["assetId"]?.Str()

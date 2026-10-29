@@ -154,6 +154,41 @@ public sealed class PlatformClient : IAsyncDisposable
                 contentHash, displayName, tool, parameters, taskId,
             }), ct);
 
+    // ---------------- 公共文件身份（v1.2 / ADR-012） ----------------
+
+    /// <summary>把一个物理路径登记到资产下（幂等）。同一资产+路径重复调用返回同一身份。</summary>
+    public async Task<AssetFileRecord> BindAssetFileAsync(
+        AssetId assetId, string path, string? contentHash = null, long? fileSize = null,
+        CancellationToken ct = default) =>
+        await CallAsync<AssetFileRecord>(Methods.BindAssetFile,
+            TokenParams(new { assetId = assetId.Value, path, contentHash, fileSize }), ct);
+
+    /// <summary>迁移或重命名：FileId 不变，位置与 LocationId 更新。</summary>
+    public async Task<AssetFileRecord> MoveAssetFileAsync(
+        FileId fileId, string newPath, bool isRename = false, string? operationId = null,
+        string? contentHash = null, long? fileSize = null, CancellationToken ct = default) =>
+        await CallAsync<AssetFileRecord>(Methods.MoveAssetFile,
+            TokenParams(new
+            {
+                fileId = fileId.Value, newPath, isRename, operationId, contentHash, fileSize,
+            }), ct);
+
+    public async Task<IReadOnlyList<AssetFileRecord>> ListAssetFilesAsync(
+        AssetId assetId, bool includeHistory = true, CancellationToken ct = default) =>
+        await CallAsync<List<AssetFileRecord>>(Methods.ListAssetFiles,
+            TokenParams(new { assetId = assetId.Value, includeHistory }), ct) ?? [];
+
+    /// <summary>按路径反查当前绑定。用于 Cleaner 独立扫描后认领 Library 已有资产。</summary>
+    public async Task<AssetFileLookup> GetAssetFileByPathAsync(string path, CancellationToken ct = default) =>
+        await CallAsync<AssetFileLookup>(Methods.GetAssetFileByPath, TokenParams(new { path }), ct)
+        ?? new AssetFileLookup();
+
+    /// <summary>无法送达的事件记录（离线对账用）。事件本体仍在日志中，重连后按游标补拉。</summary>
+    public async Task<IReadOnlyList<EventDeliveryFailure>> GetDeliveryFailuresAsync(
+        string? applicationId = null, CancellationToken ct = default) =>
+        await CallAsync<List<EventDeliveryFailure>>(Methods.GetDeliveryFailures,
+            TokenParams(new { applicationId }), ct) ?? [];
+
     // ---------------- 通用域（v1.1） ----------------
 
     /// <summary>发布通用领域事件；不要求 Asset ID。</summary>

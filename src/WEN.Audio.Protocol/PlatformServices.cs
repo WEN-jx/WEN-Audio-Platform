@@ -23,6 +23,7 @@ public sealed class PlatformServices
     private readonly EventStore _events = new();
     private readonly ApplicationStore _applications = new();
     private readonly OperationStore _operations = new();
+    private readonly AssetFileStore _files = new();
 
     public PlatformServices(PlatformDatabase database, ApplicationRegistry registry, EventDispatcher dispatcher)
     {
@@ -491,6 +492,89 @@ public sealed class PlatformServices
         return created;
     }
 
+    // ---------------- 公共文件身份（ADR-012） ----------------
+
+    /// <summary>
+    /// 把一个物理路径登记到资产下。幂等：同一 (资产, 路径) 重复调用返回同一 FileId / LocationId。
+    /// 路径已绑定到另一个资产时拒绝改绑（返回 ASSET_FILE_PATH_CONFLICT），避免静默改写身份归属。
+    /// </summary>
+    public async Task<AssetFileRecord> BindAssetFileAsync(
+        string applicationId, AssetFileBindRequest request, CancellationToken ct = default)
+    {
+        var record = await _database.WriteAsync(async ctx =>
+        {
+            _ = await _assets.GetAsync(ctx.Connection, request.AssetId)
+                ?? throw PlatformException.AssetNotFound(request.AssetId) as Exception;
+
+            return await _files.BindAsync(
+                ctx, request.AssetId, request.Path, request.ContentHash, request.FileSize);
+        }, ct);
+
+        return record;
+    }
+
+    /// <summary>
+    /// 文件迁移或重命名：FileId 不变，旧位置转历史行，新位置生成新 LocationId。
+    /// 资产快照里的位置信息不在此处改写——需要同步时由调用方走 UpdateAssetLocation，
+    /// 避免两套位置数据互相覆盖。
+    /// </summary>
+    public async Task<AssetFileRecord> MoveAssetFileAsync(
+        string applicationId, AssetFileMoveRequest request, CancellationToken ct = default)
+    {
+        var (moved, envelope) = await _database.WriteAsync(async ctx =>
+        {
+            var before = await _files.GetActiveAsync(ctx.Connection, request.FileId, ctx.Transaction)
+                ?? throw PlatformException.AssetFileNotFound(request.FileId) as Exception;
+
+            var after = await _files.MoveAsync(
+                ctx, request.FileId, request.NewPath, request.ContentHash, request.FileSize);
+
+            var payload = new JsonObject
+            {
+                ["fileId"] = after.FileId.Value,
+                ["locationId"] = after.LocationId.Value,
+                ["previousLocationId"] = before.LocationId.Value,
+                ["previousPath"] = before.Path,
+                ["newPath"] = after.Path,
+                ["isRename"] = request.IsRename,
+                ["operationId"] = request.OperationId,
+            };
+
+            var ev = EventFactory.Create(
+                request.IsRename ? EventType.AssetRenamed : EventType.AssetMoved,
+                applicationId,
+                payload,
+                assetId: after.AssetId,
+                operationId: request.OperationId);
+
+            return (after, await _events.AppendAsync(ctx, ev));
+        }, ct);
+
+        await _dispatcher.PublishAsync(envelope);
+        return moved;
+    }
+
+    /// <summary>标记文件状态（缺失 / 卷离线）。身份与历史位置不变。</summary>
+    public async Task<AssetFileRecord> SetAssetFileStateAsync(
+        string applicationId, FileId fileId, AssetFileState state, CancellationToken ct = default) =>
+        await _database.WriteAsync(
+            ctx => _files.SetStateAsync(ctx, fileId, state), ct);
+
+    /// <summary>某资产的全部文件位置（默认含历史位置）。</summary>
+    public async Task<IReadOnlyList<AssetFileRecord>> ListAssetFilesAsync(
+        AssetId assetId, bool includeHistory = true, CancellationToken ct = default) =>
+        await _database.ReadAsync(conn => _files.ListByAssetAsync(conn, assetId, includeHistory), ct);
+
+    /// <summary>按路径反查当前绑定（Cleaner 独立扫描后认领已有资产的关键入口）。</summary>
+    public async Task<AssetFileRecord?> GetAssetFileByPathAsync(
+        string path, CancellationToken ct = default) =>
+        await _database.ReadAsync(conn => _files.FindActiveByPathAsync(conn, path.Trim()), ct);
+
+    /// <summary>无法送达的事件记录（按应用过滤）。用于离线对账，不代表事件丢失——事件本体仍在日志里。</summary>
+    public async Task<IReadOnlyList<EventDeliveryFailure>> GetDeliveryFailuresAsync(
+        string? applicationId = null, CancellationToken ct = default) =>
+        await _database.ReadAsync(
+            conn => _events.ListDeliveryFailuresAsync(conn, applicationId), ct);
     // ---------------- 操作 ----------------
 
     public async Task<string> ReportOperationStartedAsync(
@@ -658,5 +742,7 @@ public sealed class PlatformServices
         Methods.CreateTask, Methods.AcceptTask, Methods.UpdateTaskStatus, Methods.CompleteTask,
         Methods.FailTask, Methods.GetTaskResult, Methods.ListPendingTasks, Methods.CancelTask,
         Methods.ReportOperation, Methods.UpdateAssetLocation,
+        Methods.BindAssetFile, Methods.MoveAssetFile, Methods.ListAssetFiles,
+        Methods.GetAssetFileByPath, Methods.GetDeliveryFailures,
     ];
 }

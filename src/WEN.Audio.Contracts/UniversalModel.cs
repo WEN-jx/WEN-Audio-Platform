@@ -3,19 +3,21 @@ using System.Text.Json.Nodes;
 namespace WEN.Audio.Contracts;
 
 /// <summary>
-/// 协议版本（ADR-010/ADR-011）。1.1 是向后兼容的增量子版本：
-/// 1.0 客户端仍可连接；新增能力通过方法/字段/特性发现，不改变既有线格式含义。
+/// 协议版本（ADR-010/ADR-011/ADR-012）。1.x 均为向后兼容的增量子版本：
+/// 旧客户端仍可连接；新增能力通过方法/字段/特性发现，不改变既有线格式含义。
+/// 1.2 增补：公共文件身份（BindAssetFile/MoveAssetFile/ListAssetFiles/GetAssetFileByPath）
+/// 与事件投递失败可见性（GetDeliveryFailures）。
 /// </summary>
 public static class ProtocolVersions
 {
     /// <summary>当前 Host 协议版本。</summary>
-    public const string Current = "1.1";
+    public const string Current = "1.2";
 
     /// <summary>Host 仍接受的最低客户端协议版本。</summary>
     public const string MinClient = "1.0";
 
     /// <summary>契约包版本。</summary>
-    public const string Contract = "1.1";
+    public const string Contract = "1.2";
 }
 
 /// <summary>协议特性名（GetPlatformInfo.ProtocolFeatures），用于客户端能力探测。</summary>
@@ -28,6 +30,12 @@ public static class ProtocolFeatures
     public const string DomainTasks = "domain-tasks";
     public const string AudioBus = "audio-bus";
 
+    /// <summary>公共文件身份：Asset ← FileId → LocationId 映射与迁移保身份（v1.2）。</summary>
+    public const string FileIdentity = "file-identity";
+
+    /// <summary>事件投递失败可查（GetDeliveryFailures），用于离线对账（v1.2）。</summary>
+    public const string DeliveryTracking = "delivery-tracking";
+
     public static readonly IReadOnlyList<string> All =
     [
         ApplicationDomains,
@@ -36,6 +44,8 @@ public static class ProtocolFeatures
         DomainEvents,
         DomainTasks,
         AudioBus,
+        FileIdentity,
+        DeliveryTracking,
     ];
 }
 

@@ -213,4 +213,60 @@ public class ContractTests
         Assert.Equal("snapshot-1", Assert.Single(roundTrip.OutputObjects).Id);
         Assert.Equal("created", Assert.Single(roundTrip.Result!.ObjectChanges).ChangeKind);
     }
+
+    // ---------------- v1.2 公共文件身份与投递诊断 ----------------
+
+    [Fact]
+    public void FileId_And_LocationId_Use_Bare_Uuid_Wire_Format()
+    {
+        var file = FileId.Parse("22222222-2222-7222-8222-222222222222");
+        var loc = LocationId.Parse("33333333-3333-7333-8333-333333333333");
+        var record = new AssetFileRecord
+        {
+            FileId = file,
+            AssetId = AssetId.Parse("11111111-1111-7111-8111-111111111111"),
+            LocationId = loc,
+            Path = @"E:/lib/a.wav",
+        };
+
+        var json = JsonSerializer.Serialize(record, Json);
+
+        Assert.Contains("\"fileId\":\"22222222-2222-7222-8222-222222222222\"", json);
+        Assert.Contains("\"locationId\":\"33333333-3333-7333-8333-333333333333\"", json);
+        Assert.Contains("\"state\":\"Active\"", json);
+
+        var back = JsonSerializer.Deserialize<AssetFileRecord>(json, Json)!;
+        Assert.Equal(file, back.FileId);
+        Assert.Equal(loc, back.LocationId);
+    }
+
+    [Fact]
+    public void Protocol_Advertises_File_Identity_And_Delivery_Tracking()
+    {
+        Assert.Contains(ProtocolFeatures.FileIdentity, ProtocolFeatures.All);
+        Assert.Contains(ProtocolFeatures.DeliveryTracking, ProtocolFeatures.All);
+
+        Assert.Equal("1.2", ProtocolVersions.Current);
+        Assert.Equal("1.0", ProtocolVersions.MinClient); // 1.2 是增量版本，1.0 客户端仍可连
+    }
+
+    [Fact]
+    public void File_Identity_Methods_Are_Named_Exactly()
+    {
+        Assert.Equal("BindAssetFile", Methods.BindAssetFile);
+        Assert.Equal("MoveAssetFile", Methods.MoveAssetFile);
+        Assert.Equal("ListAssetFiles", Methods.ListAssetFiles);
+        Assert.Equal("GetAssetFileByPath", Methods.GetAssetFileByPath);
+        Assert.Equal("GetDeliveryFailures", Methods.GetDeliveryFailures);
+    }
+
+    [Fact]
+    public void Error_Codes_For_File_Identity_Are_Stable()
+    {
+        Assert.Equal(-32070, ErrorCodes.AssetFileNotFound);
+        Assert.Equal(-32071, ErrorCodes.AssetFilePathConflict);
+        Assert.Equal(-32024, ErrorCodes.TaskNotAuthorized);
+        Assert.Equal("ASSET_FILE_PATH_CONFLICT", ErrorCodes.NameOf(ErrorCodes.AssetFilePathConflict));
+        Assert.Equal("TASK_NOT_AUTHORIZED", ErrorCodes.NameOf(ErrorCodes.TaskNotAuthorized));
+    }
 }

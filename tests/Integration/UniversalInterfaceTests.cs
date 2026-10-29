@@ -81,7 +81,7 @@ public class UniversalInterfaceTests
         await client.ConnectAsync();
 
         var info = await client.GetPlatformInfoAsync();
-        Assert.Equal("1.1", info.ProtocolVersion);
+        Assert.Equal(ProtocolVersions.Current, info.ProtocolVersion);
         Assert.Equal("1.0", info.MinClientProtocolVersion);
         Assert.Contains(ProtocolFeatures.DomainEvents, info.ProtocolFeatures);
         Assert.Contains(ProtocolFeatures.DomainTasks, info.ProtocolFeatures);
@@ -93,7 +93,7 @@ public class UniversalInterfaceTests
         var self = Assert.Single(apps, a => a.ApplicationId == appId);
         Assert.Equal(ApplicationKind.AudioBus, self.Kind);
         Assert.Empty(self.Capabilities);
-        Assert.Equal("1.1", self.ProtocolVersion);
+        Assert.Equal(ProtocolVersions.Current, self.ProtocolVersion);
         var domain = Assert.Single(self.Domains);
         Assert.Equal(PlatformDomains.AudioBus, domain.Domain);
         Assert.Contains(PlatformObjectTypes.AudioDevice, domain.ObjectTypes);

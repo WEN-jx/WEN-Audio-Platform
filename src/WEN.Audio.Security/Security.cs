@@ -118,6 +118,12 @@ public static class AuthorizationService
         [Methods.SearchAssets] = [Capability.Search, Capability.AssetManagement],
         [Methods.CreateTask] = [Capability.Organize, Capability.AssetManagement],
         [Methods.ReportOperation] = [Capability.Organize, Capability.AssetManagement, Capability.Scan, Capability.Hash, Capability.Move, Capability.Rename, Capability.Restore],
+
+        // v1.2 公共文件身份（ADR-012）
+        [Methods.BindAssetFile] = [Capability.AssetManagement, Capability.Organize, Capability.Scan],
+        [Methods.MoveAssetFile] = [Capability.Rename, Capability.Move, Capability.Organize, Capability.AssetManagement],
+        [Methods.ListAssetFiles] = [Capability.Search, Capability.Resolve, Capability.AssetManagement, Capability.Scan, Capability.Organize],
+        [Methods.GetAssetFileByPath] = [Capability.Search, Capability.Resolve, Capability.AssetManagement, Capability.Scan, Capability.Organize],
     };
 
     /// <summary>
