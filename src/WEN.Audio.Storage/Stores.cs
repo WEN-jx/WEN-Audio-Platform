@@ -116,15 +116,7 @@ public sealed class OperationStore
             INSERT INTO operations (operation_id, type, source_app, status, started_at, completed_at, task_id, batch_id, document)
             VALUES ($id, $type, $src, $status, $start, $done, $task, $batch, $doc)
             """;
-        cmd.Parameters.AddWithValue("$id", op.OperationId);
-        cmd.Parameters.AddWithValue("$type", (int)op.Type);
-        cmd.Parameters.AddWithValue("$src", op.SourceApplicationId);
-        cmd.Parameters.AddWithValue("$status", (int)op.Status);
-        cmd.Parameters.AddWithValue("$start", PlatformClock.Format(op.StartedAt));
-        cmd.Parameters.AddWithValue("$done", (object?)op.CompletedAt is null ? DBNull.Value : PlatformClock.Format(op.CompletedAt.Value));
-        cmd.Parameters.AddWithValue("$task", (object?)op.TaskId ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("$batch", (object?)op.BatchId ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("$doc", JsonSerializer.Serialize(op, Json));
+        BindOperation(cmd, op);
         await cmd.ExecuteNonQueryAsync();
     }
 
@@ -193,18 +185,6 @@ public sealed class ApplicationStore
         cmd.Parameters.AddWithValue("$kind", (int)registration.Kind);
         cmd.Parameters.AddWithValue("$caps", JsonSerializer.Serialize(registration.Capabilities, Json));
         cmd.Parameters.AddWithValue("$doc", JsonSerializer.Serialize(registration, Json));
-        cmd.Parameters.AddWithValue("$t", DateTimeOffset.UtcNow.ToString("O"));
-        await cmd.ExecuteNonQueryAsync();
-    }
-
-    public async Task TouchAsync(WriteContext ctx, string applicationId)
-    {
-        using var cmd = ctx.Connection.CreateCommand();
-        cmd.Transaction = ctx.Transaction;
-        cmd.CommandText = """
-            UPDATE applications SET last_seen = $t WHERE application_id = $a
-            """;
-        cmd.Parameters.AddWithValue("$a", applicationId);
         cmd.Parameters.AddWithValue("$t", DateTimeOffset.UtcNow.ToString("O"));
         await cmd.ExecuteNonQueryAsync();
     }

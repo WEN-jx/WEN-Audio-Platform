@@ -275,4 +275,17 @@ public static class JsonDefaults
     {
         WriteIndented = true,
     };
+
+    /// <summary>
+    /// 把任意 DTO 转成线格式 <see cref="JsonObject"/>，用于装配 RPC 参数与事件载荷。
+    /// 始终返回新实例（不与他人共享节点），调用方可安全地往结果里补字段。
+    /// </summary>
+    public static JsonObject? ToObject(object? value) => value switch
+    {
+        null => null,
+        JsonObject obj => (JsonObject)obj.DeepClone(),
+        JsonNode node => node.DeepClone() as JsonObject,
+        string s => JsonNode.Parse(s) as JsonObject,
+        _ => JsonSerializer.SerializeToNode(value, Wire) as JsonObject,
+    };
 }

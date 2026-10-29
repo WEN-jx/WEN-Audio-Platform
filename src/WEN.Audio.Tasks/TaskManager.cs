@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using WEN.Audio.Contracts;
+using WEN.Audio.Events;
 using WEN.Audio.Storage;
 using TaskStatus = WEN.Audio.Contracts.TaskStatus;
 
@@ -9,15 +10,16 @@ namespace WEN.Audio.Tasks;
 /// <summary>
 /// 跨应用任务管理器：状态机校验 + 持久化 + 事件。
 /// 幂等：CompleteTask 同一 IdempotencyKey 返回既有结果。
+/// 鉴权：状态推进必须由执行方发起，读取/取消限定发起方与执行方（ADR-014）。
 /// </summary>
 public sealed class TaskManager
 {
     private readonly PlatformDatabase _database;
     private readonly TaskStore _tasks = new();
     private readonly EventStore _events = new();
-    private readonly Events.EventDispatcher _dispatcher;
+    private readonly EventDispatcher _dispatcher;
 
-    public TaskManager(PlatformDatabase database, Events.EventDispatcher dispatcher)
+    public TaskManager(PlatformDatabase database, EventDispatcher dispatcher)
     {
         _database = database;
         _dispatcher = dispatcher;
@@ -54,7 +56,7 @@ public sealed class TaskManager
             UpdatedAt = now,
         };
 
-        var stored = await _database.WriteAsync(async ctx =>
+        var envelope = await _database.WriteAsync(async ctx =>
         {
             if (!string.IsNullOrEmpty(request.IdempotencyKey))
             {
@@ -69,7 +71,7 @@ public sealed class TaskManager
 
             await _tasks.InsertAsync(ctx, task);
 
-            var envelope = Events.EventFactory.Create(
+            return await _events.AppendAsync(ctx, EventFactory.Create(
                 EventType.TaskCreated, sourceApplicationId,
                 BuildPayload(new TaskCreatedPayload
                 {
@@ -81,12 +83,10 @@ public sealed class TaskManager
                     TaskName = request.TaskName,
                     InputObjects = request.InputObjects,
                 }),
-                taskId: taskId,
-                causationId: null);
-            return await _events.AppendAsync(ctx, envelope);
+                taskId: taskId));
         }, ct);
 
-        await _dispatcher.PublishAsync(stored);
+        await PublishIfAnyAsync(envelope);
         return task;
     }
 
@@ -95,35 +95,17 @@ public sealed class TaskManager
     {
         var (task, envelope) = await _database.WriteAsync(async ctx =>
         {
-            var existing = await _tasks.GetAsync(ctx.Connection, taskId)
-                ?? throw PlatformException.TaskNotFound(taskId) as Exception;
+            var existing = await RequireTaskAsync(ctx, taskId);
+            EnsureTarget(existing, applicationId, "accept");
+            EnsureTransition(existing, TaskStatus.Accepted);
 
-            if (!string.Equals(existing.TargetApplicationId, applicationId, StringComparison.Ordinal))
-            {
-                throw new PlatformException(ErrorCodes.TaskNotTargetedAtYou,
-                    $"Task '{taskId}' targets '{existing.TargetApplicationId}', not '{applicationId}'.");
-            }
-
-            if (!TaskStateMachine.CanTransition(existing.Status, TaskStatus.Accepted))
-            {
-                throw PlatformException.TaskStateIllegal(taskId, existing.Status, TaskStatus.Accepted);
-            }
-
-            var updated = existing with
-            {
-                Status = TaskStatus.Accepted,
-                UpdatedAt = DateTimeOffset.UtcNow,
-            };
-            await _tasks.UpdateAsync(ctx, updated);
-
-            var ev = Events.EventFactory.Create(
-                EventType.TaskAccepted, applicationId,
-                BuildPayload(new TaskAcceptedPayload { TaskId = taskId, ApplicationId = applicationId }),
-                taskId: taskId);
-            return (updated, await _events.AppendAsync(ctx, ev));
+            return await CommitTransitionAsync(ctx, existing, applicationId,
+                t => t with { Status = TaskStatus.Accepted, UpdatedAt = DateTimeOffset.UtcNow },
+                EventType.TaskAccepted,
+                t => BuildPayload(new TaskAcceptedPayload { TaskId = t.TaskId, ApplicationId = applicationId }));
         }, ct);
 
-        await _dispatcher.PublishAsync(envelope);
+        await PublishIfAnyAsync(envelope);
         return task;
     }
 
@@ -134,51 +116,39 @@ public sealed class TaskManager
         if (newStatus is TaskStatus.Completed or TaskStatus.Failed)
         {
             throw new PlatformException(ErrorCodes.TaskStateIllegal,
-                "Use CompleteTask for Completed/Failed transitions.");
+                "Use CompleteTask/FailTask for terminal transitions.");
         }
+
+        var eventType = newStatus switch
+        {
+            TaskStatus.Cancelled => EventType.TaskCancelled,
+            TaskStatus.Failed => EventType.TaskFailed,
+            _ => EventType.TaskCreated, // 中间状态推进不引入新事件类型，载荷记录目标状态
+        };
 
         var (task, envelope) = await _database.WriteAsync(async ctx =>
         {
-            var existing = await _tasks.GetAsync(ctx.Connection, taskId)
-                ?? throw PlatformException.TaskNotFound(taskId) as Exception;
+            var existing = await RequireTaskAsync(ctx, taskId);
+            EnsureTarget(existing, applicationId, "update");
+            EnsureTransition(existing, newStatus);
 
-            if (!string.Equals(existing.TargetApplicationId, applicationId, StringComparison.Ordinal))
-            {
-                throw new PlatformException(ErrorCodes.TaskNotTargetedAtYou,
-                    $"Task '{taskId}' targets '{existing.TargetApplicationId}', not '{applicationId}'.");
-            }
-
-            if (!TaskStateMachine.CanTransition(existing.Status, newStatus))
-            {
-                throw PlatformException.TaskStateIllegal(taskId, existing.Status, newStatus);
-            }
-
-            var updated = existing with
-            {
-                Status = newStatus,
-                WaitingReason = newStatus == TaskStatus.WaitingForUser ? waitingReason : null,
-                UpdatedAt = DateTimeOffset.UtcNow,
-            };
-            await _tasks.UpdateAsync(ctx, updated);
-
-            EventType evType = newStatus switch
-            {
-                TaskStatus.Cancelled => EventType.TaskCancelled,
-                TaskStatus.Failed => EventType.TaskFailed,
-                _ => EventType.TaskCreated, // 中间状态的推进不产生新事件类型，载荷记录即可
-            };
-
-            var payload = new JsonObject
-            {
-                ["taskId"] = taskId,
-                ["status"] = newStatus.ToString(),
-                ["waitingReason"] = waitingReason,
-            };
-            var ev = Events.EventFactory.Create(evType, applicationId, payload, taskId: taskId);
-            return (updated, await _events.AppendAsync(ctx, ev));
+            return await CommitTransitionAsync(ctx, existing, applicationId,
+                t => t with
+                {
+                    Status = newStatus,
+                    WaitingReason = newStatus == TaskStatus.WaitingForUser ? waitingReason : null,
+                    UpdatedAt = DateTimeOffset.UtcNow,
+                },
+                eventType,
+                t => new JsonObject
+                {
+                    ["taskId"] = t.TaskId,
+                    ["status"] = newStatus.ToString(),
+                    ["waitingReason"] = waitingReason,
+                });
         }, ct);
 
-        await _dispatcher.PublishAsync(envelope);
+        await PublishIfAnyAsync(envelope);
         return task;
     }
 
@@ -188,16 +158,10 @@ public sealed class TaskManager
     {
         var (task, envelope) = await _database.WriteAsync(async ctx =>
         {
-            var existing = await _tasks.GetAsync(ctx.Connection, taskId)
-                ?? throw PlatformException.TaskNotFound(taskId) as Exception;
+            var existing = await RequireTaskAsync(ctx, taskId);
+            EnsureTarget(existing, applicationId, "complete");
 
-            if (!string.Equals(existing.TargetApplicationId, applicationId, StringComparison.Ordinal))
-            {
-                throw new PlatformException(ErrorCodes.TaskNotTargetedAtYou,
-                    $"Task '{taskId}' targets '{existing.TargetApplicationId}', not '{applicationId}'.");
-            }
-
-            // 幂等：相同键且已完成 → 返回既有结果
+            // 幂等：相同键且已完成 → 返回既有结果，不重复发事件
             if (!string.IsNullOrEmpty(idempotencyKey))
             {
                 var stored = await _events.GetIdempotencyResultAsync(ctx.Connection, idempotencyKey);
@@ -209,33 +173,23 @@ public sealed class TaskManager
                 await _events.RecordIdempotencyKeyAsync(ctx, idempotencyKey, "task-complete", taskId);
             }
 
-            if (!TaskStateMachine.CanTransition(existing.Status, WEN.Audio.Contracts.TaskStatus.Completed))
-            {
-                throw PlatformException.TaskStateIllegal(taskId, existing.Status, WEN.Audio.Contracts.TaskStatus.Completed);
-            }
+            EnsureTransition(existing, TaskStatus.Completed);
 
-            var updated = existing with
-            {
-                Status = WEN.Audio.Contracts.TaskStatus.Completed,
-                Result = result,
-                OutputObjects = result.OutputObjects,
-                UpdatedAt = DateTimeOffset.UtcNow,
-                CompletedAt = DateTimeOffset.UtcNow,
-            };
-            await _tasks.UpdateAsync(ctx, updated);
-
-            var ev = Events.EventFactory.Create(
-                EventType.TaskCompleted, applicationId,
-                BuildPayload(new TaskCompletedPayload { TaskId = taskId, Result = result }),
-                taskId: taskId);
-            return (updated, (EventEnvelope?)await _events.AppendAsync(ctx, ev));
+            var now = DateTimeOffset.UtcNow;
+            return await CommitTransitionAsync(ctx, existing, applicationId,
+                t => t with
+                {
+                    Status = TaskStatus.Completed,
+                    Result = result,
+                    OutputObjects = result.OutputObjects,
+                    UpdatedAt = now,
+                    CompletedAt = now,
+                },
+                EventType.TaskCompleted,
+                t => BuildPayload(new TaskCompletedPayload { TaskId = t.TaskId, Result = result }));
         }, ct);
 
-        if (envelope is not null)
-        {
-            await _dispatcher.PublishAsync(envelope);
-        }
-
+        await PublishIfAnyAsync(envelope);
         return (task, task.Result ?? result);
     }
 
@@ -244,8 +198,7 @@ public sealed class TaskManager
     {
         var (task, envelope) = await _database.WriteAsync(async ctx =>
         {
-            var existing = await _tasks.GetAsync(ctx.Connection, taskId)
-                ?? throw PlatformException.TaskNotFound(taskId) as Exception;
+            var existing = await RequireTaskAsync(ctx, taskId);
 
             // 只有执行方可以判任务失败：发起方若想放弃应走 CancelTask，
             // 否则任何应用都能把别人的任务"改成失败"（ADR-014）。
@@ -257,75 +210,50 @@ public sealed class TaskManager
                 return (existing, (EventEnvelope?)null);
             }
 
-            if (!TaskStateMachine.CanTransition(existing.Status, TaskStatus.Failed))
-            {
-                throw PlatformException.TaskStateIllegal(taskId, existing.Status, TaskStatus.Failed);
-            }
+            EnsureTransition(existing, TaskStatus.Failed);
 
-            var updated = existing with
-            {
-                Status = TaskStatus.Failed,
-                Error = error,
-                UpdatedAt = DateTimeOffset.UtcNow,
-                CompletedAt = DateTimeOffset.UtcNow,
-            };
-            await _tasks.UpdateAsync(ctx, updated);
-
-            var ev = Events.EventFactory.Create(
-                EventType.TaskFailed, applicationId,
-                BuildPayload(new TaskFailedPayload { TaskId = taskId, Error = error }),
-                taskId: taskId);
-            return (updated, (EventEnvelope?)await _events.AppendAsync(ctx, ev));
+            var now = DateTimeOffset.UtcNow;
+            return await CommitTransitionAsync(ctx, existing, applicationId,
+                t => t with
+                {
+                    Status = TaskStatus.Failed,
+                    Error = error,
+                    UpdatedAt = now,
+                    CompletedAt = now,
+                },
+                EventType.TaskFailed,
+                t => BuildPayload(new TaskFailedPayload { TaskId = t.TaskId, Error = error }));
         }, ct);
 
-        if (envelope is not null)
-        {
-            await _dispatcher.PublishAsync(envelope);
-        }
-
+        await PublishIfAnyAsync(envelope);
         return task;
     }
 
-    public async Task<TaskRecord> CancelAsync(string applicationId, string taskId, string? reason, CancellationToken ct = default)
+    public async Task<TaskRecord> CancelAsync(
+        string applicationId, string taskId, string? reason, CancellationToken ct = default)
     {
         var (task, envelope) = await _database.WriteAsync(async ctx =>
         {
-            var existing = await _tasks.GetAsync(ctx.Connection, taskId)
-                ?? throw PlatformException.TaskNotFound(taskId) as Exception;
+            var existing = await RequireTaskAsync(ctx, taskId);
 
             // 发起方与执行方都可以取消；第三方既不能取消也不能"替别人取消"（ADR-014）。
-            EnsureParticipant(existing, applicationId, "cancel");
+            EnsureParticipant(existing, applicationId);
 
             if (existing.Status == TaskStatus.Cancelled)
             {
                 return (existing, (EventEnvelope?)null);
             }
 
-            if (!TaskStateMachine.CanTransition(existing.Status, TaskStatus.Cancelled))
-            {
-                throw PlatformException.TaskStateIllegal(taskId, existing.Status, TaskStatus.Cancelled);
-            }
+            EnsureTransition(existing, TaskStatus.Cancelled);
 
-            var updated = existing with
-            {
-                Status = TaskStatus.Cancelled,
-                UpdatedAt = DateTimeOffset.UtcNow,
-                CompletedAt = DateTimeOffset.UtcNow,
-            };
-            await _tasks.UpdateAsync(ctx, updated);
-
-            var ev = Events.EventFactory.Create(
-                EventType.TaskCancelled, applicationId,
-                BuildPayload(new TaskCancelledPayload { TaskId = taskId, Reason = reason }),
-                taskId: taskId);
-            return (updated, (EventEnvelope?)await _events.AppendAsync(ctx, ev));
+            var now = DateTimeOffset.UtcNow;
+            return await CommitTransitionAsync(ctx, existing, applicationId,
+                t => t with { Status = TaskStatus.Cancelled, UpdatedAt = now, CompletedAt = now },
+                EventType.TaskCancelled,
+                t => BuildPayload(new TaskCancelledPayload { TaskId = t.TaskId, Reason = reason }));
         }, ct);
 
-        if (envelope is not null)
-        {
-            await _dispatcher.PublishAsync(envelope);
-        }
-
+        await PublishIfAnyAsync(envelope);
         return task;
     }
 
@@ -333,32 +261,9 @@ public sealed class TaskManager
     public async Task<TaskRecord> GetForParticipantAsync(
         string applicationId, string taskId, CancellationToken ct = default)
     {
-        var task = await GetAsync(taskId, ct) ?? throw PlatformException.TaskNotFound(taskId) as Exception;
-        EnsureParticipant(task, applicationId, "read");
+        var task = await GetAsync(taskId, ct) ?? throw PlatformException.TaskNotFound(taskId);
+        EnsureParticipant(task, applicationId);
         return task;
-    }
-
-    private static void EnsureTarget(TaskRecord task, string applicationId, string action)
-    {
-        if (string.Equals(task.TargetApplicationId, applicationId, StringComparison.Ordinal))
-        {
-            return;
-        }
-
-        throw new PlatformException(ErrorCodes.TaskNotTargetedAtYou,
-            $"Cannot {action} task '{task.TaskId}': it targets '{task.TargetApplicationId}', not '{applicationId}'.");
-    }
-
-    private static void EnsureParticipant(TaskRecord task, string applicationId, string action)
-    {
-        if (string.Equals(task.TargetApplicationId, applicationId, StringComparison.Ordinal) ||
-            string.Equals(task.SourceApplicationId, applicationId, StringComparison.Ordinal))
-        {
-            return;
-        }
-
-        throw PlatformException.TaskNotAuthorized(
-            task.TaskId, applicationId, task.SourceApplicationId, task.TargetApplicationId);
     }
 
     public async Task<TaskRecord?> GetAsync(string taskId, CancellationToken ct = default) =>
@@ -372,6 +277,60 @@ public sealed class TaskManager
         string sourceApplicationId, CancellationToken ct = default) =>
         await _database.ReadAsync(conn => _tasks.ListBySourceAsync(conn, sourceApplicationId));
 
+    // ---------------- 内部：五个状态推进会走的同一条路径 ----------------
+
+    /// <summary>
+    /// 状态落库 + 事件入库，同一事务提交。调用方负责鉴权与状态机校验，
+    /// 这里只保证"改状态"和"发事件"不会一半成功。
+    /// </summary>
+    private async Task<(TaskRecord Task, EventEnvelope? Envelope)> CommitTransitionAsync(
+        WriteContext ctx, TaskRecord current, string eventSourceApplicationId,
+        Func<TaskRecord, TaskRecord> mutate, EventType eventType, Func<TaskRecord, JsonObject> payload)
+    {
+        var updated = mutate(current);
+        await _tasks.UpdateAsync(ctx, updated);
+        var envelope = EventFactory.Create(
+            eventType, eventSourceApplicationId, payload(updated), taskId: updated.TaskId);
+        return (updated, await _events.AppendAsync(ctx, envelope));
+    }
+
+    private Task PublishIfAnyAsync(EventEnvelope? envelope) =>
+        envelope is null ? Task.CompletedTask : _dispatcher.PublishAsync(envelope);
+
+    private async Task<TaskRecord> RequireTaskAsync(WriteContext ctx, string taskId) =>
+        await _tasks.GetAsync(ctx.Connection, taskId) ?? throw PlatformException.TaskNotFound(taskId);
+
+    private static void EnsureTransition(TaskRecord task, TaskStatus target)
+    {
+        if (!TaskStateMachine.CanTransition(task.Status, target))
+        {
+            throw PlatformException.TaskStateIllegal(task.TaskId, task.Status, target);
+        }
+    }
+
+    private static void EnsureTarget(TaskRecord task, string applicationId, string action)
+    {
+        if (string.Equals(task.TargetApplicationId, applicationId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        throw new PlatformException(ErrorCodes.TaskNotTargetedAtYou,
+            $"Cannot {action} task '{task.TaskId}': it targets '{task.TargetApplicationId}', not '{applicationId}'.");
+    }
+
+    private static void EnsureParticipant(TaskRecord task, string applicationId)
+    {
+        if (string.Equals(task.TargetApplicationId, applicationId, StringComparison.Ordinal) ||
+            string.Equals(task.SourceApplicationId, applicationId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        throw PlatformException.TaskNotAuthorized(
+            task.TaskId, applicationId, task.SourceApplicationId, task.TargetApplicationId);
+    }
+
     private static JsonObject BuildPayload<T>(T payload) =>
-        JsonNode.Parse(JsonSerializer.Serialize(payload, JsonDefaults.Wire))!.AsObject();
+        JsonDefaults.ToObject(payload)!;
 }

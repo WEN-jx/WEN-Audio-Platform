@@ -32,7 +32,7 @@ public sealed class PlatformServices
         _dispatcher = dispatcher;
     }
 
-    public string HostVersion { get; set; } = "1.1.0";
+    public string HostVersion { get; set; } = ProtocolVersions.Host;
     public string ProtocolVersion { get; set; } = ProtocolVersions.Current;
     public string MinClientProtocolVersion { get; set; } = ProtocolVersions.MinClient;
     public string ContractVersion { get; set; } = ProtocolVersions.Contract;
@@ -54,8 +54,9 @@ public sealed class PlatformServices
 
     public CompatibilityResult CheckCompatibility(string clientProtocolVersion)
     {
-        var compatible = Version.Parse(clientProtocolVersion).Major == Version.Parse(MinClientProtocolVersion).Major
-                         && Version.Parse(clientProtocolVersion) >= Version.Parse(MinClientProtocolVersion);
+        var client = Version.Parse(clientProtocolVersion);
+        var minClient = Version.Parse(MinClientProtocolVersion);
+        var compatible = client.Major == minClient.Major && client >= minClient;
         return new CompatibilityResult
         {
             Compatible = compatible,
@@ -167,26 +168,36 @@ public sealed class PlatformServices
     public async Task<Asset> CreateAssetAsync(string applicationId, AssetDraft draft, CancellationToken ct = default)
     {
         var now = DateTimeOffset.UtcNow;
-        var locations = draft.Locations.Count > 0
-            ? draft.Locations
-            : throw PlatformException.Param("At least one location is required.");
-
-        var primaryIndex = locations.ToList().FindIndex(l => l.IsPrimary);
-        if (primaryIndex < 0)
+        if (draft.Locations.Count == 0)
         {
-            locations = locations.Select((l, i) => l with { IsPrimary = i == 0 }).ToList();
+            throw PlatformException.Param("At least one location is required.");
+        }
+
+        // 没有主位置时把第一个位置提升为主位置
+        var locations = draft.Locations.Any(l => l.IsPrimary)
+            ? draft.Locations
+            : draft.Locations.Select((l, i) => l with { IsPrimary = i == 0 }).ToList();
+
+        var assetId = AssetId.New();
+        var content = string.IsNullOrEmpty(draft.ContentHash)
+            ? ContentIdentity.Pending()
+            : ContentIdentity.Computed(draft.ContentHash, now);
+
+        // 文件名缺失时从主位置路径补，避免下游再猜
+        var metadata = draft.Metadata ?? new AssetMetadata();
+        if (metadata.FileName is null)
+        {
+            metadata = metadata with { FileName = Path.GetFileName(locations[0].Path) };
         }
 
         var asset = new Asset
         {
-            AssetId = AssetId.New(),
-            Content = string.IsNullOrEmpty(draft.ContentHash)
-                ? ContentIdentity.Pending()
-                : ContentIdentity.Computed(draft.ContentHash, now),
+            AssetId = assetId,
+            Content = content,
             Locations = locations,
             State = draft.InitialState,
             SourceAssetId = draft.SourceAssetId,
-            Metadata = draft.Metadata ?? new AssetMetadata(),
+            Metadata = metadata,
             User = draft.User ?? new UserMetadata(),
             Libraries = draft.Libraries ?? [],
             CreatedAt = now,
@@ -194,26 +205,13 @@ public sealed class PlatformServices
             CurrentVersion = new AssetVersion
             {
                 VersionId = Guid.CreateVersion7().ToString(),
-                AssetId = AssetId.New(), // 占位；下方替换为真实 asset id 需在 asset 赋值后
+                AssetId = assetId,
                 VersionNumber = 1,
                 ChangeReason = draft.SourceAssetId is null ? VersionChangeReason.Initial : VersionChangeReason.Derived,
-                ContentSnapshot = string.IsNullOrEmpty(draft.ContentHash)
-                    ? ContentIdentity.Pending()
-                    : ContentIdentity.Computed(draft.ContentHash, now),
+                ContentSnapshot = content,
                 SourceAssetId = draft.SourceAssetId,
             },
         };
-
-        // AssetVersion.AssetId 需要真实 AssetId：重建
-        asset = asset with
-        {
-            CurrentVersion = asset.CurrentVersion! with { AssetId = asset.AssetId },
-        };
-
-        if (asset.Metadata.FileName is null && locations.Count > 0)
-        {
-            asset = asset with { Metadata = asset.Metadata with { FileName = Path.GetFileName(locations[0].Path) } };
-        }
 
         var (stored, envelope) = await PersistAssetChangeAsync(
             applicationId, asset, EventType.AssetCreated, ct);
@@ -244,7 +242,7 @@ public sealed class PlatformServices
 
                 await _assets.UpsertAsync(ctx, value);
 
-                var ev = EventFactory.Create(type, appId, BuildAssetPayload(type, value), assetId: value.AssetId, contentId: value.Content.ContentId);
+                var ev = EventFactory.Create(type, appId, BuildAssetSnapshotPayload(value), assetId: value.AssetId, contentId: value.Content.ContentId);
                 if (!_loopGuard.Allow(ev))
                 {
                     return (value, (EventEnvelope?)null);
@@ -726,12 +724,19 @@ public sealed class PlatformServices
     }
 
     private static JsonObject BuildPayload<T>(T payload) =>
-        JsonNode.Parse(JsonSerializer.Serialize(payload, JsonDefaults.Wire))!.AsObject();
+        JsonDefaults.ToObject(payload)!;
 
-    private static JsonObject BuildAssetPayload(EventType type, Asset asset) =>
-        JsonNode.Parse(JsonSerializer.Serialize(
-            new AssetCreatedPayload { AssetId = asset.AssetId, ContentId = asset.Content.ContentId, Asset = asset },
-            JsonDefaults.Wire))!.AsObject();
+    /// <summary>
+    /// 资产写路径的通用事件载荷：统一携带完整资产快照，消费方以 <c>asset</c> 为准。
+    /// 需要区分具体变更时用专属载荷类型（如 AssetMovedPayload），不要在这里按类型分叉。
+    /// </summary>
+    private static JsonObject BuildAssetSnapshotPayload(Asset asset) =>
+        BuildPayload(new AssetCreatedPayload
+        {
+            AssetId = asset.AssetId,
+            ContentId = asset.Content.ContentId,
+            Asset = asset,
+        });
 
     private static List<string> AllMethods() =>    [
         Methods.Ping, Methods.RegisterApplication, Methods.GetPlatformInfo, Methods.CheckCompatibility,

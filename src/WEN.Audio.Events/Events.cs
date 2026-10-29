@@ -90,8 +90,6 @@ public sealed class LoopGuard
         _chains[envelope.EventId] = chain;
         return true;
     }
-
-    public int TrackedChains => _chains.Count;
 }
 
 /// <summary>消费者订阅：交付回调由 Protocol 连接提供。</summary>
@@ -141,8 +139,6 @@ public sealed class EventDispatcher
 
     public void Unsubscribe(string connectionId) =>
         _subscriptions.TryRemove(connectionId, out _);
-
-    public int SubscriptionCount => _subscriptions.Count;
 
     /// <summary>
     /// 推送给所有在线订阅者。失败按策略重试；重试仍失败则记录失败（不阻断调用方），

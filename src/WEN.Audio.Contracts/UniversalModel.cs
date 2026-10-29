@@ -18,6 +18,12 @@ public static class ProtocolVersions
 
     /// <summary>契约包版本。</summary>
     public const string Contract = "1.2";
+
+    /// <summary>
+    /// Host 实现版本。与协议版本同号推进，但语义不同：
+    /// 协议版本决定线格式兼容，实现版本只用于排障与日志核对。
+    /// </summary>
+    public const string Host = "1.2.0";
 }
 
 /// <summary>协议特性名（GetPlatformInfo.ProtocolFeatures），用于客户端能力探测。</summary>
