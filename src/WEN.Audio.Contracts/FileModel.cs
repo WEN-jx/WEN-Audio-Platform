@@ -56,8 +56,11 @@ public sealed record AssetFileMoveRequest
 
     public string? OperationId { get; init; }
 
-    /// <summary>true=仅改名（目录不变），false=移动位置。决定发出 AssetRenamed 还是 AssetMoved。</summary>
-    public bool IsRename { get; init; }
+    /// <summary>
+    /// 是否仅改名（目录不变）。<c>null</c>（默认）= 由平台按新旧路径的目录是否相同自行判定；
+    /// 显式传值则以调用方为准。决定发出 <c>AssetRenamed</c> 还是 <c>AssetMoved</c>。
+    /// </summary>
+    public bool? IsRename { get; init; }
 }
 
 /// <summary>按路径反查结果。Found=false 表示该路径尚未在 Platform 登记。</summary>

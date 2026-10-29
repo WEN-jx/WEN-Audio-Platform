@@ -203,7 +203,12 @@ public static class Program
             Check("physical_files_exist", movedFileExists, Directory.GetFiles(organizedRoot, "*.wav", SearchOption.AllDirectories).Length.ToString());
 
             var eventTypes = receivedEvents.Select(e => e.EventType.ToString()).ToArray();
-            Check("events_not_lost", eventTypes.Contains("TaskCompleted") && eventTypes.Contains("AssetMoved"));
+            // 改名（同目录）应发 AssetRenamed，整理（跨目录）应发 AssetMoved：两者都必须出现
+            Check("events_not_lost",
+                eventTypes.Contains("TaskCompleted")
+                && eventTypes.Contains("AssetRenamed")
+                && eventTypes.Contains("AssetMoved"),
+                string.Join(",", eventTypes.Distinct()));
             Check("events_no_unhandled_duplicates",
                 receivedEvents.Select(e => e.Sequence).Distinct().Count() == receivedEvents.Count);
 

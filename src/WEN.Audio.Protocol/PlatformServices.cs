@@ -326,19 +326,9 @@ public sealed class PlatformServices
             };
             await _assets.UpsertAsync(ctx, changed);
 
-            var ev = EventFactory.Create(
-                EventType.AssetMoved, applicationId,
-                BuildPayload(new AssetMovedPayload
-                {
-                    AssetId = assetId,
-                    OldPath = effectiveOld ?? string.Empty,
-                    NewPath = newPath,
-                    OperationId = operationId,
-                    ContentId = asset.Content.ContentId,
-                }),
-                assetId: assetId,
-                contentId: asset.Content.ContentId,
-                operationId: operationId);
+            var ev = BuildLocationChangedEvent(
+                applicationId, assetId, effectiveOld ?? string.Empty, newPath,
+                operationId, asset.Content.ContentId);
             return (changed, await _events.AppendAsync(ctx, ev));
         }, ct);
 
@@ -440,9 +430,10 @@ public sealed class PlatformServices
             };
 
             var changed = asset with { Content = content, CurrentVersion = version, UpdatedAt = DateTimeOffset.UtcNow };
+            AssetRelationship? createdRelationship = null;
             if (sourceAssetId is not null)
             {
-                var rel = new AssetRelationship
+                createdRelationship = new AssetRelationship
                 {
                     RelationshipId = Guid.CreateVersion7().ToString(),
                     FromAssetId = assetId,
@@ -450,22 +441,42 @@ public sealed class PlatformServices
                     Kind = RelationshipKind.DerivedFrom,
                     TaskId = taskId,
                 };
-                changed = changed with { Relationships = [.. changed.Relationships, rel] };
+                changed = changed with { Relationships = [.. changed.Relationships, createdRelationship] };
             }
 
             await _assets.UpsertAsync(ctx, changed);
 
-            var ev = EventFactory.Create(
-                EventType.AssetVersionCreated, applicationId,
-                BuildPayload(new AssetVersionCreatedPayload { AssetId = assetId, Version = version }),
-                assetId: assetId,
-                contentId: content.ContentId,
-                operationId: operationId,
-                taskId: taskId);
-            return (changed, await _events.AppendAsync(ctx, ev));
+            var events = new List<EventEnvelope>
+            {
+                await _events.AppendAsync(ctx, EventFactory.Create(
+                    EventType.AssetVersionCreated, applicationId,
+                    BuildPayload(new AssetVersionCreatedPayload { AssetId = assetId, Version = version }),
+                    assetId: assetId,
+                    contentId: content.ContentId,
+                    operationId: operationId,
+                    taskId: taskId)),
+            };
+
+            // 关系是独立可查的实体（GetAssetRelationships），建了就单独通知一条，
+            // 否则消费方只能靠翻版本载荷里有没有 sourceAssetId 去猜。
+            if (createdRelationship is not null)
+            {
+                events.Add(await _events.AppendAsync(ctx, EventFactory.Create(
+                    EventType.AssetRelationshipCreated, applicationId,
+                    BuildPayload(new AssetRelationshipCreatedPayload { Relationship = createdRelationship }),
+                    assetId: assetId,
+                    contentId: content.ContentId,
+                    taskId: taskId)));
+            }
+
+            return (changed, events);
         }, ct);
 
-        await _dispatcher.PublishAsync(result.Item2);
+        foreach (var envelope in result.Item2)
+        {
+            await _dispatcher.PublishAsync(envelope);
+        }
+
         return result.Item1;
     }
 
@@ -527,6 +538,9 @@ public sealed class PlatformServices
             var after = await _files.MoveAsync(
                 ctx, request.FileId, request.NewPath, request.ContentHash, request.FileSize);
 
+            // 调用方没表态时由平台判定，避免漏传 IsRename 就把改名误报成移动
+            var isRename = request.IsRename ?? IsSameDirectory(before.Path, after.Path);
+
             var payload = new JsonObject
             {
                 ["fileId"] = after.FileId.Value,
@@ -534,12 +548,12 @@ public sealed class PlatformServices
                 ["previousLocationId"] = before.LocationId.Value,
                 ["previousPath"] = before.Path,
                 ["newPath"] = after.Path,
-                ["isRename"] = request.IsRename,
+                ["isRename"] = isRename,
                 ["operationId"] = request.OperationId,
             };
 
             var ev = EventFactory.Create(
-                request.IsRename ? EventType.AssetRenamed : EventType.AssetMoved,
+                isRename ? EventType.AssetRenamed : EventType.AssetMoved,
                 applicationId,
                 payload,
                 assetId: after.AssetId,
@@ -725,6 +739,69 @@ public sealed class PlatformServices
 
     private static JsonObject BuildPayload<T>(T payload) =>
         JsonDefaults.ToObject(payload)!;
+
+    /// <summary>
+    /// 位置变更事件：目录没变算改名（<c>AssetRenamed</c>，带新旧文件名），目录变了才是移动（<c>AssetMoved</c>）。
+    /// 消费方据此决定「只改显示名」还是「整份素材换了位置」——两者在库里要做的事并不一样。
+    /// </summary>
+    private static EventEnvelope BuildLocationChangedEvent(
+        string applicationId, AssetId assetId, string oldPath, string newPath,
+        string? operationId, string? contentId)
+    {
+        if (IsSameDirectory(oldPath, newPath))
+        {
+            return EventFactory.Create(
+                EventType.AssetRenamed, applicationId,
+                BuildPayload(new AssetRenamedPayload
+                {
+                    AssetId = assetId,
+                    OldFileName = FileNameOf(oldPath),
+                    NewFileName = FileNameOf(newPath),
+                    OldPath = oldPath,
+                    NewPath = newPath,
+                    OperationId = operationId,
+                }),
+                assetId: assetId, contentId: contentId, operationId: operationId);
+        }
+
+        return EventFactory.Create(
+            EventType.AssetMoved, applicationId,
+            BuildPayload(new AssetMovedPayload
+            {
+                AssetId = assetId,
+                OldPath = oldPath,
+                NewPath = newPath,
+                OperationId = operationId,
+                ContentId = contentId,
+            }),
+            assetId: assetId, contentId: contentId, operationId: operationId);
+    }
+
+    /// <summary>
+    /// 两个路径是否位于同一目录。先规范化再比，否则 <c>H:/a/x.wav</c> 与 <c>H:\a\y.wav</c>
+    /// 这类纯分隔符差异会被当成「移动」。路径非法时不猜归属，保守按「移动」处理。
+    /// </summary>
+    private static bool IsSameDirectory(string pathA, string pathB) =>
+        string.Equals(NormalizeDirectory(pathA), NormalizeDirectory(pathB), StringComparison.OrdinalIgnoreCase);
+
+    private static string NormalizeDirectory(string path)
+    {
+        try
+        {
+            var full = Path.GetFullPath(path);
+            return (Path.GetDirectoryName(full) ?? string.Empty).Replace('/', '\\').TrimEnd('\\');
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return path;
+        }
+    }
+
+    private static string FileNameOf(string path)
+    {
+        var name = Path.GetFileName(path);
+        return string.IsNullOrEmpty(name) ? path : name;
+    }
 
     /// <summary>
     /// 资产写路径的通用事件载荷：统一携带完整资产快照，消费方以 <c>asset</c> 为准。

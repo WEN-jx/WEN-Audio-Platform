@@ -154,7 +154,7 @@ public sealed class PlatformClient : IAsyncDisposable
 
     /// <summary>迁移或重命名：FileId 不变，位置与 LocationId 更新。</summary>
     public async Task<AssetFileRecord> MoveAssetFileAsync(
-        FileId fileId, string newPath, bool isRename = false, string? operationId = null,
+        FileId fileId, string newPath, bool? isRename = null, string? operationId = null,
         string? contentHash = null, long? fileSize = null, CancellationToken ct = default) =>
         await CallAsync<AssetFileRecord>(Methods.MoveAssetFile,
             TokenParams(new
