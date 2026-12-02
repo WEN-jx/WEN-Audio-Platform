@@ -97,6 +97,12 @@
 | -32070 | ASSET_FILE_NOT_FOUND | 指定的 FileId 不存在（或没有当前绑定） |
 | -32071 | ASSET_FILE_PATH_CONFLICT | 路径已绑定到另一个资产，拒绝静默改绑 |
 
+### 2.10 本机能力说明书（v1.3，-32080..-32082）
+
+| -32080 | TOOL_NOT_FOUND | 能力说明书中没有该 toolId（需先 DiscoverTools） |
+| -32081 | DISCOVERY_FAILED | 扫描整体失败（单个目录失败只进 summary.errors，不报此码） |
+| -32082 | TOOL_VERIFICATION_UNSUPPORTED | 该类型暂不支持此验证方式 |
+
 ## 3. 码段分配规则（ADR-010：冻结）
 
 - `-32700..-32603`：JSON-RPC 标准，禁止挪用。

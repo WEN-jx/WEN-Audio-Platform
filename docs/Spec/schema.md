@@ -21,7 +21,7 @@ PRAGMA（每次连接建立时应用，`PlatformDatabase.ApplyPragmas`）：
 **并发模型**（ADR-005）：单写入者（Host）串行化所有写操作（`WriteAsync` 闸门 + 事务）；
 多读者通过独立连接并发读（WAL 不阻塞读者）。
 
-## 2. 表清单（v3，12 表）
+## 2. 表清单（v4，17 表）
 
 v1 建 10 表；v2 给 `applications` 加 `document` 列；v3 新增 `asset_file_map` 与 `event_delivery_failures`。
 
@@ -138,6 +138,47 @@ v1 建 10 表；v2 给 `applications` 加 `document` 列；v3 新增 `asset_file
 `first_failed_at`、`last_failed_at`，主键 `(event_id, application_id)`，索引 `ix_edf_app`。
 
 > 事件本体仍在 `events` 日志中；这里只记"这个应用没收到"，投递成功后该行被删除。
+
+### 2.13 tools — 能力说明书主表（v4，ADR-015）
+
+`tool_id` TEXT PK、`kind` INTEGER、`name` TEXT、`version`、`vendor`、`install_path`、`executable_path`、
+`state` INTEGER、`level` INTEGER、`risk` INTEGER、`content_signature`、`first_seen_at`、`last_seen_at`、
+`last_verified_at`、`document` TEXT。
+
+索引：`ix_tools_kind`、`ix_tools_state`、`ix_tools_name`（NOCASE）、`ix_tools_vendor`（NOCASE）。
+
+> 同时保留可查询列与完整 `document`：列用于筛选，JSON 用于原样还原说明书。
+> 只存 JSON 会全表扫描，只存列则字段一多就写不进去。
+
+### 2.14 tool_locations — 安装位置（v4）
+
+`tool_id`、`path`（NOCASE）、`form`（bundle/dll/exe/directory/file/registry）、`exists_flag`、
+`size_bytes`、`source`、`last_seen_at`，主键 `(tool_id, path)`，索引 `ix_tool_loc_path`。
+
+> 一个工具可有多份拷贝（同款插件装在两处）：合并成一条记录、多个位置。
+> 每次扫描**整体替换**该工具的位置集合，不做增量合并。
+
+### 2.15 tool_capabilities — 能力清单（v4）
+
+`tool_id`、`capability_id`、`name`、`invocation` INTEGER、`level` INTEGER、`risk` INTEGER，
+主键 `(tool_id, capability_id)`，索引 `ix_tool_cap_invocation`。
+
+> 能力与工具分开存，是因为同一个工具内部等级不一致是正常的：
+> "存在性"已验证，"音频处理"未验证——压成一个等级就是虚报。
+
+### 2.16 tool_verifications — 验证历史（v4）
+
+`verification_id` INTEGER PK AUTOINCREMENT、`tool_id`、`verified_at`、`level`、`note`、`evidence`，
+索引 `ix_tool_ver_tool`。
+
+> **追加式**：每次验证都留一行，不覆盖。等级变化必须有据可查。
+
+### 2.17 discovery_runs — 扫描账目（v4）
+
+`run_id` TEXT PK、`started_at`、`completed_at`、`total_found`、`added`、`updated`、`unchanged`、
+`missing`、`elapsed_ms`、`errors`（JSON 数组）、`document`。
+
+> 记的是"这一轮发生了什么"，用于回答"上次扫描是什么时候、漏了什么"。
 
 ## 3. 迁移规则（ADR-010 / ADR-013）
 

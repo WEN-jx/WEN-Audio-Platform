@@ -86,6 +86,34 @@
 - 路径必须为绝对路径；相对路径 → `INVALID_PARAMS`。
 - 一个资产可有多个文件（多副本），因此 `assetId` 不唯一。
 
+## 3c. 本机能力说明书（1.3 / ADR-015）
+
+| 方法 | 参数 | 返回 | 所需能力 |
+|------|------|------|----------|
+| `DiscoverTools` | `kinds?, deep?, allowProcessProbe?, extraRoots?, rootsOnly?` | `DiscoverySummary` | `platform.capability.discover` |
+| `ListTools` | `kinds?, states?, minLevel?, maxRisk?, text?, limit?, offset?` | `ToolRecord[]` | `platform.capability.read` |
+| `GetTool` | `toolId` | `ToolRecord` | `platform.capability.read` |
+| `VerifyTools` | `toolIds?`（空=全部）, `allowProcessProbe?` | `ToolVerificationResult[]` | `platform.capability.verify` |
+| `GetToolCatalog` | 同 `ListTools` 的筛选参数 | `ToolCatalogDocument` | `platform.capability.read` |
+
+`DiscoverySummary`：`runId, startedAt, completedAt, totalFound, added, updated, unchanged, missing,
+byKind, errors[], elapsedMilliseconds`。
+
+`ToolVerificationResult`：`toolId, name, previousLevel, level, state, note, changed`。
+
+`ToolCatalogDocument`：`schemaVersion, generatedAt, hostVersion, protocolVersion, machineName,
+toolCount, tools[], statistics{}, caveats[]`。
+
+规则：
+
+- `rootsOnly=true` 时**只扫 `extraRoots`**，不读注册表、不扫标准安装位置——用于定向扫描与可重复验收。
+- `allowProcessProbe` 默认 `false`。为 `true` 时才会执行 `--version` 探测，且有 3 秒超时、
+  杀进程树、不走 shell、**跳过 GUI 程序**四道约束。
+- `missing` 只针对本轮真正扫过的 `kinds` 计算；只扫 VST3 不会把已装软件标成消失。
+- `VerifyTools` 只复核位置与证据，等级**只会保持或下降**；唯一例外是 CLI 重新探测成功拿到新证据。
+- 未知 `toolId` → `TOOL_NOT_FOUND(-32080)`。
+- `caveats` 是返回值的正式组成部分：它说明本份文档"不知道什么"，下游不得忽略。
+
 ## 4. 事件域（3）
 
 | 方法 | 参数 | 返回 | 所需能力 |

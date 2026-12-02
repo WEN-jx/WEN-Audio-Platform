@@ -3,7 +3,7 @@
 > 维护规则：**文档只写代码里有证据的事**。已实现 → 给代码位置；未实现 → 明确标 `未实现`；
 > 已废弃 → 标 `已废弃` 并说明替代方案。不把规划写成已完成。
 >
-> 最近核对：2026-10-29（Platform 1.2 / 协议 1.2 / Schema 3）
+> 最近核对：2026-12-02（Platform 1.3 / 协议 1.3 / Schema 4）
 
 ## 1. 本轮修正的文档与代码不符项
 
@@ -95,6 +95,54 @@
 
 工具类 `tools/MockCleaner`、`MockLibrary`、`MockAudioBus`、`ThirdPartyClient` 是**模拟客户端**，
 它们的通过**不能**等同于真实 Cleaner / Library / Audio Bus 接入成功。
+
+## 4. 本机能力说明书（1.3 新增，ADR-015）
+
+### 4.1 真正完成（有代码 + 有测试，且在本机真实跑过）
+
+| 能力 | 代码位置 | 证据 |
+|------|----------|------|
+| 注册表只读封装（32/64 视图、六种值类型） | `Discovery/NativeRegistry.cs` | 本机实测 HKLM x64 178 / x86 366 / HKCU 12 个 Uninstall 子键 |
+| 已装软件发现 + 补丁/组件过滤 | `Discovery/Scanners/PcSoftwareScanner.cs` | 本机 556 条注册表项 → 162 条真实软件 |
+| VST3 发现（bundle / 裸 DLL、moduleinfo、导出表） | `Discovery/Scanners/Vst3Scanner.cs` | 本机 65 个插件，名称/厂商/版本均来自真实清单 |
+| VST2 发现（`VSTPluginMain` 入口判定） | `Discovery/Scanners/Vst2Scanner.cs` | 本机 4 个（含 1 个 x86 已正确标注架构不兼容） |
+| 预设发现（4 种格式，按厂商×产品聚合） | `Discovery/Scanners/ContentScanners.cs` | 本机 21 个预设集 / 5517 个预设文件 |
+| 本地模型发现（Ollama / GGUF / HF 缓存） | `Discovery/Scanners/LocalModelScanner.cs` | 本机无模型 → 0 条（如实的空结果） |
+| CLI 发现 + 可选的 `--version` 探测 | `Discovery/Scanners/CliToolScanner.cs`、`CliProbe.cs` | 本机 24 个；探测后 11 个升到 `Invocable`（bash/git/dotnet/python/node/tig/wix/git-lfs/dotnet-dump/workbuddy-pdf） |
+| SDK 发现（.NET SDK / 全局 npm） | `Discovery/Scanners/ContentScanners.cs` | 本机 .NET SDK 10.0.401 |
+| 稳定身份（CID / ProductCode / 规格化名 / 路径） | `Discovery/ToolIdentity.cs` | Unit 6 例（含跨盘不换 ID、升级不换 ID） |
+| 五级验证 + 只升不虚报 | `Discovery/CapabilityCatalog.cs` | 本机 277 条：215 Identified / 61 Verified / 1 Invocable / 0 Controllable |
+| 消失只标 Missing 不删行 | `Storage/CapabilityStore.cs` | Unit + Integration 各 1 例 |
+| 扫描账目（新增/更新/未变/消失/错误） | `CapabilityCatalog.DiscoverAsync` | Integration 3 例（含版本变化、目录删除） |
+| 协议 5 方法 + 三档权限 | `Protocol/ProtocolHandler.cs`、`Security/Security.cs` | Integration 8 例（含越权拒绝） |
+| SDK 5 方法 | `SDK/PlatformClient.cs` | Integration 全流程 |
+| 命令行检查器（scan/list/verify/diag） | `tools/CatalogInspector` | 本机实跑，见 `reports/capability-catalog-acceptance.md` |
+
+### 4.2 仅到"识别"级（有元数据，没有行为验证）
+
+| 项 | 现状 |
+|----|------|
+| VST3 / VST2 加载 | 只确认 bundle 结构 + 二进制导出 `GetPluginFactory` / `VSTPluginMain`；**未加载** |
+| 插件参数读取 | 能力已建模（`parameters`），等级固定 `Discovered`，无实现 |
+| 插件音频处理 | 能力已建模（`process-audio`），等级固定 `Discovered`，无实现 |
+| 软件 GUI 自动化 | 未建模到可执行程度；只在能力表里留了 `GuiAutomation` 这一调用方式枚举 |
+| 预设"应用" | 只登记目录，不能施加到插件实例 |
+
+### 4.3 未实现（明确不做或未开工）
+
+| 项 | 说明 |
+|----|------|
+| `Controllable` 等级 | 需要参数化驱动 + 结果确认，本版本无任何样本；不拿"能启动"冒充 |
+| 增量扫描 | 每轮全量，靠主键覆盖；插件上千后需按 mtime 跳过 |
+| 音源库自定义根目录配置 | 目前靠 `extraRoots` 参数，尚无持久化配置项 |
+| 插件内容指纹默认开启 | `ComputeSignatures` 默认关闭（要读整个二进制） |
+| 自动化脚本主动发现 | 只扫 `extraRoots`，不遍历个人文档目录（避免越界） |
+
+### 4.4 扫描器的三条纪律（接口契约，不是建议）
+
+1. 只读：不启动、不修改、不删除任何东西（CLI 探测是唯一例外，且需显式允许）。
+2. 失败进 `errors` 不抛出：一个目录没权限不该让整轮扫描失败。
+3. 没证据就留 `null`：不猜厂商、不猜版本、不猜"应该能加载"。
 
 ---
 
