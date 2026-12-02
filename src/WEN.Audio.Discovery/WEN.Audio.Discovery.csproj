@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- 能力发现要读注册表、文件版本信息、PE 头；全部走 P/Invoke 与 BCL，不引入新依赖。 -->
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\WEN.Audio.Contracts\WEN.Audio.Contracts.csproj" />
+    <ProjectReference Include="..\WEN.Audio.Storage\WEN.Audio.Storage.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Unit" />
+    <InternalsVisibleTo Include="Integration" />
+  </ItemGroup>
+</Project>

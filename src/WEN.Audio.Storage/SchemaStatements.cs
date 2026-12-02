@@ -6,7 +6,7 @@ namespace WEN.Audio.Storage;
 /// <summary>Schema DDL（v1）。v3 起新增的表见 <see cref="AssetFileMapTables"/>。</summary>
 public static class SchemaStatements
 {
-    public const int CurrentSchemaVersion = 3;
+    public const int CurrentSchemaVersion = 4;
 
     public static readonly string[] InitialTables =
     [
@@ -196,6 +196,106 @@ public static class SchemaStatements
         """,
         """
         CREATE INDEX IF NOT EXISTS ix_edf_app ON event_delivery_failures(application_id);
+        """,
+    ];
+
+    /// <summary>
+    /// v4（ADR-015）：本机能力说明书。tools 是主表，locations / capabilities 是它的两张子表，
+    /// verifications 保留每次验证的证据，discovery_runs 记录每轮扫描的账。
+    ///
+    /// 设计取舍：主表同时保留"可查询列"与完整 document JSON。
+    /// 列用于筛选（kind/state/level），document 用于原样还原说明书，
+    /// 避免列一多就写不进去，也避免只存 JSON 导致全表扫描。
+    /// </summary>
+    public static readonly string[] CapabilityCatalogTables =
+    [
+        """
+        CREATE TABLE IF NOT EXISTS tools (
+            tool_id           TEXT    PRIMARY KEY,
+            kind              INTEGER NOT NULL,
+            name              TEXT    NOT NULL,
+            version           TEXT    NULL,
+            vendor            TEXT    NULL,
+            install_path      TEXT    NULL,
+            executable_path   TEXT    NULL,
+            state             INTEGER NOT NULL,
+            level             INTEGER NOT NULL,
+            risk              INTEGER NOT NULL,
+            content_signature TEXT    NULL,
+            first_seen_at     TEXT    NOT NULL,
+            last_seen_at      TEXT    NOT NULL,
+            last_verified_at  TEXT    NULL,
+            document          TEXT    NOT NULL
+        );
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS ix_tools_kind ON tools(kind);
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS ix_tools_state ON tools(state);
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS ix_tools_name ON tools(name COLLATE NOCASE);
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS ix_tools_vendor ON tools(vendor COLLATE NOCASE);
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS tool_locations (
+            tool_id      TEXT    NOT NULL,
+            path         TEXT    NOT NULL COLLATE NOCASE,
+            form         TEXT    NOT NULL,
+            exists_flag  INTEGER NOT NULL,
+            size_bytes   INTEGER NULL,
+            source       TEXT    NULL,
+            last_seen_at TEXT    NULL,
+            PRIMARY KEY (tool_id, path)
+        );
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS ix_tool_loc_path ON tool_locations(path);
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS tool_capabilities (
+            tool_id       TEXT    NOT NULL,
+            capability_id TEXT    NOT NULL,
+            name          TEXT    NOT NULL,
+            invocation    INTEGER NOT NULL,
+            level         INTEGER NOT NULL,
+            risk          INTEGER NOT NULL,
+            PRIMARY KEY (tool_id, capability_id)
+        );
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS ix_tool_cap_invocation ON tool_capabilities(invocation);
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS tool_verifications (
+            verification_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            tool_id         TEXT    NOT NULL,
+            verified_at     TEXT    NOT NULL,
+            level           INTEGER NOT NULL,
+            note            TEXT    NOT NULL,
+            evidence        TEXT    NULL
+        );
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS ix_tool_ver_tool ON tool_verifications(tool_id);
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS discovery_runs (
+            run_id       TEXT PRIMARY KEY,
+            started_at   TEXT NOT NULL,
+            completed_at TEXT NOT NULL,
+            total_found  INTEGER NOT NULL,
+            added        INTEGER NOT NULL,
+            updated      INTEGER NOT NULL,
+            unchanged    INTEGER NOT NULL,
+            missing      INTEGER NOT NULL,
+            elapsed_ms   INTEGER NOT NULL,
+            errors       TEXT NULL,
+            document     TEXT NOT NULL
+        );
         """,
     ];
 }

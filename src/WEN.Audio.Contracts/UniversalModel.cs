@@ -11,19 +11,19 @@ namespace WEN.Audio.Contracts;
 public static class ProtocolVersions
 {
     /// <summary>当前 Host 协议版本。</summary>
-    public const string Current = "1.2";
+    public const string Current = "1.3";
 
     /// <summary>Host 仍接受的最低客户端协议版本。</summary>
     public const string MinClient = "1.0";
 
     /// <summary>契约包版本。</summary>
-    public const string Contract = "1.2";
+    public const string Contract = "1.3";
 
     /// <summary>
     /// Host 实现版本。与协议版本同号推进，但语义不同：
     /// 协议版本决定线格式兼容，实现版本只用于排障与日志核对。
     /// </summary>
-    public const string Host = "1.2.0";
+    public const string Host = "1.3.0";
 }
 
 /// <summary>协议特性名（GetPlatformInfo.ProtocolFeatures），用于客户端能力探测。</summary>
@@ -42,6 +42,15 @@ public static class ProtocolFeatures
     /// <summary>事件投递失败可查（GetDeliveryFailures），用于离线对账（v1.2）。</summary>
     public const string DeliveryTracking = "delivery-tracking";
 
+    /// <summary>本机能力说明书：发现/登记/验证/导出（v1.3）。</summary>
+    public const string CapabilityCatalog = "capability-catalog";
+
+    /// <summary>插件发现（VST3 / VST2）与插件级验证分级（v1.3）。</summary>
+    public const string PluginDiscovery = "plugin-discovery";
+
+    /// <summary>可单独触发的能力验证（VerifyTools）与验证等级（v1.3）。</summary>
+    public const string ToolVerification = "tool-verification";
+
     public static readonly IReadOnlyList<string> All =
     [
         ApplicationDomains,
@@ -52,6 +61,9 @@ public static class ProtocolFeatures
         AudioBus,
         FileIdentity,
         DeliveryTracking,
+        CapabilityCatalog,
+        PluginDiscovery,
+        ToolVerification,
     ];
 }
 
@@ -101,6 +113,15 @@ public static class CapabilityNames
     public const string AudioRoutingWrite = "audio.routing.write";
     public const string AudioSnapshotRead = "audio.snapshot.read";
     public const string AudioSnapshotManage = "audio.snapshot.manage";
+
+    /// <summary>读取本机能力说明书（Library / Sound Designer 的常规权限）。</summary>
+    public const string CapabilityRead = "platform.capability.read";
+
+    /// <summary>触发本机能力扫描（会遍历注册表与插件目录，属较重操作）。</summary>
+    public const string CapabilityDiscover = "platform.capability.discover";
+
+    /// <summary>触发能力验证（可能启动被验证的程序）。</summary>
+    public const string CapabilityVerify = "platform.capability.verify";
 }
 
 /// <summary>

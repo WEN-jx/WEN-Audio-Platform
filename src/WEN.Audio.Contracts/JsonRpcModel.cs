@@ -114,6 +114,13 @@ public static class Methods
 
     // v1.2 事件投递诊断（无法送达的事件记录，用于对账）
     public const string GetDeliveryFailures = "GetDeliveryFailures";
+
+    // v1.3 本机能力说明书（ADR-015）：发现 → 登记 → 验证 → 对外读取
+    public const string DiscoverTools = "DiscoverTools";
+    public const string ListTools = "ListTools";
+    public const string GetTool = "GetTool";
+    public const string VerifyTools = "VerifyTools";
+    public const string GetToolCatalog = "GetToolCatalog";
 }
 
 /// <summary>推送用通知方法名。</summary>
@@ -178,6 +185,11 @@ public static class ErrorCodes
     public const int AssetFileNotFound = -32070;
     public const int AssetFilePathConflict = -32071;
 
+    // 本机能力说明书（v1.3 / ADR-015）
+    public const int ToolNotFound = -32080;
+    public const int DiscoveryFailed = -32081;
+    public const int ToolVerificationUnsupported = -32082;
+
     public static string NameOf(int code) => code switch
     {
         ParseError => "PARSE_ERROR",
@@ -210,6 +222,9 @@ public static class ErrorCodes
         EventLoopDetected => "EVENT_LOOP_DETECTED",
         AssetFileNotFound => "ASSET_FILE_NOT_FOUND",
         AssetFilePathConflict => "ASSET_FILE_PATH_CONFLICT",
+        ToolNotFound => "TOOL_NOT_FOUND",
+        DiscoveryFailed => "DISCOVERY_FAILED",
+        ToolVerificationUnsupported => "TOOL_VERIFICATION_UNSUPPORTED",
         _ => "UNKNOWN",
     };
 }
@@ -248,6 +263,9 @@ public sealed class PlatformException : Exception
 
     public static PlatformException AssetFileNotFound(FileId id) =>
         new(ErrorCodes.AssetFileNotFound, $"Asset file '{id}' not found.");
+
+    public static PlatformException ToolNotFound(string toolId) =>
+        new(ErrorCodes.ToolNotFound, $"Tool '{toolId}' not found in the capability catalog.");
 
     public static PlatformException AssetFilePathConflict(string path, AssetId boundTo, AssetId requested) =>
         new(ErrorCodes.AssetFilePathConflict,

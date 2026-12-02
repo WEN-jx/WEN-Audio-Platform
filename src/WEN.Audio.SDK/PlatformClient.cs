@@ -85,6 +85,38 @@ public sealed class PlatformClient : IAsyncDisposable
     public bool SupportsFeature(string feature) =>
         Platform?.ProtocolFeatures.Contains(feature, StringComparer.Ordinal) == true;
 
+    // ---------------- 本机能力说明书（v1.3 / ADR-015） ----------------
+
+    /// <summary>触发一轮本机能力扫描（需要 platform.capability.discover 声明）。</summary>
+    public async Task<DiscoverySummary> DiscoverToolsAsync(
+        DiscoveryRequest? request = null, CancellationToken ct = default) =>
+        await CallAsync<DiscoverySummary>(Methods.DiscoverTools,
+            TokenParams(request ?? new DiscoveryRequest()), ct);
+
+    /// <summary>查询能力说明书条目（需要 platform.capability.read 声明）。</summary>
+    public async Task<IReadOnlyList<ToolRecord>> ListToolsAsync(
+        ToolQuery? query = null, CancellationToken ct = default) =>
+        await CallAsync<List<ToolRecord>>(Methods.ListTools,
+            TokenParams(query ?? new ToolQuery()), ct);
+
+    public async Task<ToolRecord> GetToolAsync(string toolId, CancellationToken ct = default) =>
+        await CallAsync<ToolRecord>(Methods.GetTool, TokenParams(new { toolId }), ct);
+
+    /// <summary>
+    /// 重新验证（需要 platform.capability.verify 声明）。
+    /// toolIds 为空表示验证全部；allowProcessProbe 为 true 时才会真正启动 CLI 工具探测。
+    /// </summary>
+    public async Task<IReadOnlyList<ToolVerificationResult>> VerifyToolsAsync(
+        IReadOnlyList<string>? toolIds = null, bool allowProcessProbe = false, CancellationToken ct = default) =>
+        await CallAsync<List<ToolVerificationResult>>(Methods.VerifyTools,
+            TokenParams(new { toolIds, allowProcessProbe }), ct);
+
+    /// <summary>拉取整份能力说明书（Library / Sound Designer 的主入口）。</summary>
+    public async Task<ToolCatalogDocument> GetToolCatalogAsync(
+        ToolQuery? query = null, CancellationToken ct = default) =>
+        await CallAsync<ToolCatalogDocument>(Methods.GetToolCatalog,
+            TokenParams(query ?? new ToolQuery()), ct);
+
     // ---------------- 资产 ----------------
 
     public async Task<Asset> CreateAssetAsync(AssetDraft draft, CancellationToken ct = default) =>

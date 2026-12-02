@@ -8,6 +8,7 @@
     <Project Path="src/WEN.Audio.Protocol/WEN.Audio.Protocol.csproj" />
     <Project Path="src/WEN.Audio.Platform/WEN.Audio.Platform.csproj" />
     <Project Path="src/WEN.Audio.SDK/WEN.Audio.SDK.csproj" />
+    <Project Path="src/WEN.Audio.Discovery/WEN.Audio.Discovery.csproj" />
   </Folder>
   <Folder Name="/fixtures/">
     <Project Path="fixtures/WEN.Audio.Fixtures/WEN.Audio.Fixtures.csproj" />
@@ -19,6 +20,7 @@
     <Project Path="tools/MockAudioBus/MockAudioBus.csproj" />
     <Project Path="tools/ThirdPartyClient/ThirdPartyClient.csproj" />
     <Project Path="tools/TestRunner/TestRunner.csproj" />
+    <Project Path="tools/CatalogInspector/CatalogInspector.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Unit/Unit.csproj" />

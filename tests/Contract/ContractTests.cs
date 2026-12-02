@@ -246,8 +246,8 @@ public class ContractTests
         Assert.Contains(ProtocolFeatures.FileIdentity, ProtocolFeatures.All);
         Assert.Contains(ProtocolFeatures.DeliveryTracking, ProtocolFeatures.All);
 
-        Assert.Equal("1.2", ProtocolVersions.Current);
-        Assert.Equal("1.0", ProtocolVersions.MinClient); // 1.2 是增量版本，1.0 客户端仍可连
+        Assert.Equal("1.3", ProtocolVersions.Current);
+        Assert.Equal("1.0", ProtocolVersions.MinClient); // 1.x 是增量版本，1.0 客户端仍可连
     }
 
     [Fact]

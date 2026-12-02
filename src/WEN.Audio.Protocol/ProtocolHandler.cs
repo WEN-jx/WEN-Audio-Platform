@@ -168,9 +168,87 @@ public sealed class ProtocolHandler
             Methods.GetDeliveryFailures => Node(await _services.GetDeliveryFailuresAsync(
                 request.Params?["applicationId"]?.Str(), ct)),
 
+            // v1.3 本机能力说明书（ADR-015）
+            Methods.DiscoverTools => Node(await HandleDiscoverToolsAsync(request, ct)),
+            Methods.ListTools => Node(await _services.ListToolsAsync(ToolQuery(request.Params), ct)),
+            Methods.GetTool => Node(await _services.GetToolAsync(
+                request.Params?["toolId"]?.Str() ?? throw PlatformException.Param("toolId required"), ct)),
+            Methods.VerifyTools => Node(await _services.VerifyToolsAsync(
+                GetStringArray(request.Params?["toolIds"]),
+                request.Params?["allowProcessProbe"] is { } probe && probe.GetValue<bool>(),
+                ct)),
+            Methods.GetToolCatalog => Node(await _services.GetToolCatalogAsync(ToolQuery(request.Params), ct)),
+
             _ => throw new PlatformException(ErrorCodes.MethodNotFound, $"Unknown method '{method}'."),
         };
     }
+
+    private async Task<JsonNode> HandleDiscoverToolsAsync(JsonRpcRequest request, CancellationToken ct)
+    {
+        var payload = DeserializeOrNull<DiscoveryRequest>(request.Params) ?? new DiscoveryRequest();
+
+        // 允许 Kinds 用字符串数组传入（线格式友好），否则按枚举解析。
+        var kinds = GetStringArray(request.Params?["kinds"])?
+            .Select(k => Enum.TryParse<ToolKind>(k, ignoreCase: true, out var kind) ? kind : (ToolKind?)null)
+            .Where(k => k is not null)
+            .Select(k => k!.Value)
+            .ToList();
+
+        return Node(await _services.DiscoverToolsAsync(payload with
+        {
+            Kinds = kinds is { Count: > 0 } ? kinds : payload.Kinds,
+        }, ct));
+    }
+
+    /// <summary>线格式的查询条件：只取认识的字段，token 等协议字段忽略。</summary>
+    private static ToolQuery ToolQuery(JsonObject? parameters)
+    {
+        if (parameters is null)
+        {
+            return new ToolQuery();
+        }
+
+        var kinds = GetStringArray(parameters["kinds"])?
+            .Select(k => Enum.TryParse<ToolKind>(k, ignoreCase: true, out var kind) ? kind : (ToolKind?)null)
+            .Where(k => k is not null)
+            .Select(k => k!.Value)
+            .ToList() ?? [];
+
+        var states = GetStringArray(parameters["states"])?
+            .Select(s => Enum.TryParse<ToolState>(s, ignoreCase: true, out var state) ? state : (ToolState?)null)
+            .Where(s => s is not null)
+            .Select(s => s!.Value)
+            .ToList() ?? [];
+
+        VerificationLevel? minLevel = parameters["minLevel"]?.Str() is { } minText &&
+                                      Enum.TryParse<VerificationLevel>(minText, ignoreCase: true, out var parsedLevel)
+            ? parsedLevel
+            : null;
+
+        RiskLevel? maxRisk = parameters["maxRisk"]?.Str() is { } riskText &&
+                             Enum.TryParse<RiskLevel>(riskText, ignoreCase: true, out var parsedRisk)
+            ? parsedRisk
+            : null;
+
+        return new ToolQuery
+        {
+            Kinds = kinds,
+            States = states,
+            MinLevel = minLevel,
+            MaxRisk = maxRisk,
+            Text = parameters["text"]?.Str(),
+            Limit = parameters["limit"]?.Int64() is { } limit ? (int)limit : 200,
+            Offset = parameters["offset"]?.Int64() is { } offset ? (int)offset : 0,
+        };
+    }
+
+    private static IReadOnlyList<string>? GetStringArray(JsonNode? node) =>
+        node is JsonArray array
+            ? array.Select(e => e?.GetValue<string>())
+                   .Where(s => !string.IsNullOrWhiteSpace(s))
+                   .Select(s => s!)
+                   .ToList()
+            : null;
 
     private async Task<JsonNode> HandleGetAssetFileByPath(JsonRpcRequest request, CancellationToken ct)
     {

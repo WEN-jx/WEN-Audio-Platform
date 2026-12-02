@@ -8,5 +8,6 @@
     <ProjectReference Include="..\WEN.Audio.Security\WEN.Audio.Security.csproj" />
     <ProjectReference Include="..\WEN.Audio.Events\WEN.Audio.Events.csproj" />
     <ProjectReference Include="..\WEN.Audio.Tasks\WEN.Audio.Tasks.csproj" />
+    <ProjectReference Include="..\WEN.Audio.Discovery\WEN.Audio.Discovery.csproj" />
   </ItemGroup>
 </Project>

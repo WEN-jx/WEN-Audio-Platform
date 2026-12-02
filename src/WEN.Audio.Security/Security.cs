@@ -143,6 +143,15 @@ public static class AuthorizationService
     {
         [Methods.CreateTask] = [CapabilityNames.TaskInitiator],
         [Methods.PublishDomainEvent] = [CapabilityNames.PublishEvent],
+
+        // v1.3 能力说明书：读、发现、验证按风险拆成三档权限。
+        // 读说明书是常规操作；触发全盘扫描与验证会摸磁盘、可能启动进程，
+        // 必须由应用显式声明后才允许，不能因为"注册了"就默认能做。
+        [Methods.ListTools] = [CapabilityNames.CapabilityRead],
+        [Methods.GetTool] = [CapabilityNames.CapabilityRead],
+        [Methods.GetToolCatalog] = [CapabilityNames.CapabilityRead],
+        [Methods.DiscoverTools] = [CapabilityNames.CapabilityDiscover],
+        [Methods.VerifyTools] = [CapabilityNames.CapabilityVerify],
     };
 
     /// <summary>无需令牌的方法（注册/握手/健康检查）。</summary>

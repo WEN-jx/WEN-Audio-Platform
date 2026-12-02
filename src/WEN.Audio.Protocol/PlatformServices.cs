@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
 using WEN.Audio.Contracts;
+using WEN.Audio.Discovery;
 using WEN.Audio.Events;
 using WEN.Audio.Security;
 using WEN.Audio.Storage;
@@ -30,7 +31,14 @@ public sealed class PlatformServices
         _database = database;
         _registry = registry;
         _dispatcher = dispatcher;
+        Capabilities = new CapabilityCatalog(database);
     }
+
+    /// <summary>
+    /// 本机能力说明书（v1.3）。它是"发现/登记/验证"的权威入口，
+    /// 但**不转发工具调用**：其它模块读完说明书自己去调，Platform 不做中间人。
+    /// </summary>
+    public CapabilityCatalog Capabilities { get; }
 
     public string HostVersion { get; set; } = ProtocolVersions.Host;
     public string ProtocolVersion { get; set; } = ProtocolVersions.Current;
@@ -815,6 +823,24 @@ public sealed class PlatformServices
             Asset = asset,
         });
 
+    // ---------------- 本机能力说明书（v1.3 / ADR-015） ----------------
+
+    public Task<DiscoverySummary> DiscoverToolsAsync(DiscoveryRequest request, CancellationToken ct = default) =>
+        Capabilities.DiscoverAsync(request, ct);
+
+    public Task<IReadOnlyList<ToolRecord>> ListToolsAsync(ToolQuery query, CancellationToken ct = default) =>
+        Capabilities.ListAsync(query, ct);
+
+    public async Task<ToolRecord> GetToolAsync(string toolId, CancellationToken ct = default) =>
+        await Capabilities.GetAsync(toolId, ct) ?? throw PlatformException.ToolNotFound(toolId);
+
+    public Task<IReadOnlyList<ToolVerificationResult>> VerifyToolsAsync(
+        IReadOnlyList<string>? toolIds, bool allowProcessProbe, CancellationToken ct = default) =>
+        Capabilities.VerifyAsync(toolIds, allowProcessProbe, ct);
+
+    public Task<ToolCatalogDocument> GetToolCatalogAsync(ToolQuery query, CancellationToken ct = default) =>
+        Capabilities.ExportAsync(query, ct);
+
     private static List<string> AllMethods() =>    [
         Methods.Ping, Methods.RegisterApplication, Methods.GetPlatformInfo, Methods.CheckCompatibility,
         Methods.GetApplicationCapabilities, Methods.ListApplications, Methods.PublishDomainEvent,
@@ -826,5 +852,6 @@ public sealed class PlatformServices
         Methods.ReportOperation, Methods.UpdateAssetLocation,
         Methods.BindAssetFile, Methods.MoveAssetFile, Methods.ListAssetFiles,
         Methods.GetAssetFileByPath, Methods.GetDeliveryFailures,
+        Methods.DiscoverTools, Methods.ListTools, Methods.GetTool, Methods.VerifyTools, Methods.GetToolCatalog,
     ];
 }

@@ -20,6 +20,7 @@
     <ProjectReference Include="..\..\src\WEN.Audio.Protocol\WEN.Audio.Protocol.csproj" />
     <ProjectReference Include="..\..\src\WEN.Audio.Platform\WEN.Audio.Platform.csproj" />
     <ProjectReference Include="..\..\src\WEN.Audio.SDK\WEN.Audio.SDK.csproj" />
+    <ProjectReference Include="..\..\src\WEN.Audio.Discovery\WEN.Audio.Discovery.csproj" />
   </ItemGroup>
 </Project>
 

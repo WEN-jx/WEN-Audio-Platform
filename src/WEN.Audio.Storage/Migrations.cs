@@ -68,6 +68,26 @@ public sealed class Migration0003AssetFileMap : IMigration
     }
 }
 
+/// <summary>v1.3 迁移：本机能力说明书（tools / locations / capabilities / verifications / runs）。</summary>
+public sealed class Migration0004CapabilityCatalog : IMigration
+{
+    public int Version => 4;
+    public string Name => "capability-catalog-v1";
+
+    public Task ApplyAsync(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        foreach (var ddl in SchemaStatements.CapabilityCatalogTables)
+        {
+            using var cmd = connection.CreateCommand();
+            cmd.Transaction = transaction;
+            cmd.CommandText = ddl;
+            cmd.ExecuteNonQuery();
+        }
+
+        return Task.CompletedTask;
+    }
+}
+
 /// <summary>迁移执行器：按版本顺序应用；迁移前强制备份，失败回滚且原库不受损。</summary>
 public sealed class MigrationRunner
 {
@@ -83,6 +103,7 @@ public sealed class MigrationRunner
             new Migration0001Initial(),
             new Migration0002ApplicationDocument(),
             new Migration0003AssetFileMap(),
+            new Migration0004CapabilityCatalog(),
         ];
         _backupPolicy = backupPolicy ?? MigrationBackupPolicy.Default;
     }

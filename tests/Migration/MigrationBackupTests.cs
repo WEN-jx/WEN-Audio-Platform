@@ -31,16 +31,16 @@ public class MigrationBackupTests : IDisposable
     }
 
     /// <summary>一个合法的"下一版"迁移：只加一张表，用于验证正常升级会留备份。</summary>
-    private sealed class TestMigrationV4 : IMigration
+    private sealed class TestMigrationV5 : IMigration
     {
-        public int Version => 4;
-        public string Name => "test-v4-add-marker";
+        public int Version => 5;
+        public string Name => "test-v5-add-marker";
 
         public Task ApplyAsync(SqliteConnection connection, SqliteTransaction transaction)
         {
             using var cmd = connection.CreateCommand();
             cmd.Transaction = transaction;
-            cmd.CommandText = "CREATE TABLE IF NOT EXISTS test_v4_marker (id INTEGER PRIMARY KEY);";
+            cmd.CommandText = "CREATE TABLE IF NOT EXISTS test_v5_marker (id INTEGER PRIMARY KEY);";
             cmd.ExecuteNonQuery();
             return Task.CompletedTask;
         }
@@ -121,7 +121,8 @@ public class MigrationBackupTests : IDisposable
                 new Migration0001Initial(),
                 new Migration0002ApplicationDocument(),
                 new Migration0003AssetFileMap(),
-                new TestMigrationV4(),
+                new Migration0004CapabilityCatalog(),
+                new TestMigrationV5(),
             ]);
 
         await db.UnderWriteLockAsync(conn => runner.ApplyAsync(conn));
@@ -130,12 +131,12 @@ public class MigrationBackupTests : IDisposable
         Assert.True(File.Exists(runner.LastBackupPath));
         Assert.Equal("ok", await IntegrityAsync(runner.LastBackupPath!));
 
-        // 备份是"升级前"的快照：版本仍是 3，数据已包含种子资产
-        Assert.Equal(3, await UserVersionAsync(runner.LastBackupPath!));
+        // 备份是"升级前"的快照：版本仍是 4，数据已包含种子资产
+        Assert.Equal(4, await UserVersionAsync(runner.LastBackupPath!));
         Assert.Equal(1, await AssetCountAsync(runner.LastBackupPath!));
 
-        // 升级后的库才是 4
-        Assert.Equal(4, await UserVersionAsync(Path.Combine(dir, "platform.db")));
+        // 升级后的库才是 5
+        Assert.Equal(5, await UserVersionAsync(Path.Combine(dir, "platform.db")));
     }
 
     [Fact]
@@ -151,7 +152,8 @@ public class MigrationBackupTests : IDisposable
                 new Migration0001Initial(),
                 new Migration0002ApplicationDocument(),
                 new Migration0003AssetFileMap(),
-                new FailingMigration(4),
+                new Migration0004CapabilityCatalog(),
+                new FailingMigration(5),
             ]);
 
         var failure = await Assert.ThrowsAsync<MigrationFailedException>(() =>
@@ -163,7 +165,7 @@ public class MigrationBackupTests : IDisposable
         // 原库仍可读、资产仍在、版本未推进
         var stillThere = await db.ReadAsync(conn => new AssetStore().GetAsync(conn, assetId));
         Assert.NotNull(stillThere);
-        Assert.Equal(3, await UserVersionAsync(Path.Combine(dir, "platform.db")));
+        Assert.Equal(4, await UserVersionAsync(Path.Combine(dir, "platform.db")));
     }
 
     [Fact]
@@ -183,7 +185,8 @@ public class MigrationBackupTests : IDisposable
                     new Migration0001Initial(),
                     new Migration0002ApplicationDocument(),
                     new Migration0003AssetFileMap(),
-                    new TestMigrationV4(),
+                    new Migration0004CapabilityCatalog(),
+                    new TestMigrationV5(),
                 ]);
             await db.UnderWriteLockAsync(conn => runner.ApplyAsync(conn));
             backupPath = runner.LastBackupPath!;
@@ -195,13 +198,13 @@ public class MigrationBackupTests : IDisposable
         File.Copy(backupPath, dbPath, overwrite: true);
         SqliteConnection.ClearAllPools();
 
-        Assert.Equal(3, await UserVersionAsync(dbPath));
+        Assert.Equal(4, await UserVersionAsync(dbPath));
         Assert.Equal(1, await AssetCountAsync(dbPath));
 
-        // 回退后的库能正常打开并再次升级（结构一致，不会卡死在中间状态）
+        // 回退后的库能正常打开并补齐到当前 Schema（结构一致，不会卡死在中间状态）
         await using var reopened = new PlatformDatabase(StorageOptions.ForDirectory(dir));
         await reopened.InitializeAsync();
-        Assert.Equal(3, await UserVersionAsync(dbPath));
+        Assert.Equal(SchemaStatements.CurrentSchemaVersion, await UserVersionAsync(dbPath));
     }
 
     [Fact]
