@@ -986,3 +986,46 @@ Cleaner 走 HTTPS 首次失败（连接中断），重试成功。换机器时�
 
 **仍未推送**：Audio Bus（7 个，其中 6 个非本轮）、Library（4 个，其中 3 个非本轮）。
 推这两个仓库等于替别人发布他们的提交，需单独授权。
+
+---
+
+## 20. 四仓库大版本发布（2026-12-03）
+
+| 仓库 | 版本 | 提交 | 标签 |
+|---|---|---|---|
+| WEN Audio Platform | 1.4.0 → **2.0.0** | `671a534` | `v2.0.0` |
+| WEN Sound Cleaner | 1.0.1 → **2.0.0** | `278496a` | `v2.0.0` |
+| WEN Sound Library | 1.10.0(产品 1.0.0) → **2.0.0** | `813e6e2` | `v2.0.0` |
+| WEN Audio Bus | 3.0.32 → **4.0.0** | `3fc706e` | `v4.0.0` |
+
+**协议版本一律没动**：仍是 `Current = 1.4` / `MinClient = 1.0`。升的是产品版本。
+Platform 的 `ProtocolVersions.Host` 改为 `2.0.0`（即 `GetPlatformInfo` 的 `hostVersion`），
+与协议版本分开标注——README 与 api-reference 现在写「发行版本 2.0.0 ｜ 协议 1.4」。
+
+### 20.1 顺带修掉的两处"写死版本号"测试
+
+- Library `BackupServiceTests`：断言备份清单里 `AppVersion == "1.0.0"` → 改为断言
+  `PlatformConstants.AppVersion`。写死意味着每次发版都得改测试，而发版时最不该分心的就是改测试。
+- Audio Bus：补了 `docs/release/V4-Release-Notes.md`。发布目录里此前只有 V3 的说明，
+  发 4.0.0 却没有任何说明，是文档漏洞。
+
+### 20.2 Audio Bus 推送时遇到的分叉（重要操作知识）
+
+首次 `git push --tags` 被拒：远程 `v3` 有 2 个本地没有的提交，且 `v3.0.29` 标签与远程冲突。
+
+排查结论：那 2 个提交与本地的 `c5c886c`、`9138129` 是**同一改动的重写版本**
+（`git log --cherry-mark` 全部标 `=`），说明上游历史被 rebase/重新提交过。
+
+处理方式（**没有强推分支**）：
+
+```
+git rebase origin/v3      → 自动跳过 2 个重复提交，本地 6 个提交线性接在远程之后
+git push origin HEAD:v3   → 6747e2a..3fc706e（普通推送）
+git tag -f v4.0.0         → 标签移到 rebase 后的发布提交 3fc706e
+git push --force refs/tags/v4.0.0   （只强推这一个本小时刚建的标签）
+git tag -d v3.0.29        （本地重复标签，远程已有对应版本）
+```
+
+第 4 步是唯一带强制的动作，且只作用于刚创建的标签——不是分支历史。
+若下次再遇到"远程比本地多提交"，先跑 `git log --cherry-mark --left-right origin/X...HEAD`
+判断是"真的别人写了新东西"还是"同一改动换了 SHA"，再决定合并还是 rebase。
