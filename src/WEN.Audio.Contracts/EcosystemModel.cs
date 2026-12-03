@@ -171,7 +171,7 @@ public static class EcosystemRegistry
             {
                 Name = "WEN Sound Cleaner",
                 ProductId = CleanerId,
-                Version = "1.0.1",
+                Version = "2.0.0",
                 Kind = ApplicationKind.SoundCleaner,
                 Positioning = "专业声音资产清理与整理工具（独立产品，不隶属 Library）",
                 Responsibilities =
@@ -242,7 +242,7 @@ public static class EcosystemRegistry
             {
                 Name = "WEN Sound Library",
                 ProductId = LibraryId,
-                Version = "1.0.2",
+                Version = "2.0.0",
                 Kind = ApplicationKind.SoundLibrary,
                 Positioning = "专业声音资产管理与检索系统（资产管理中心）",
                 Responsibilities =
@@ -348,7 +348,7 @@ public static class EcosystemRegistry
             {
                 Name = "WEN Audio Bus",
                 ProductId = AudioBusId,
-                Version = "3.0.32",
+                Version = "4.0.0",
                 Kind = ApplicationKind.AudioBus,
                 Positioning = "Windows 音频路由宿主与隔离子进程插件验证执行器",
                 Responsibilities =

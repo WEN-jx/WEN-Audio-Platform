@@ -1,5 +1,7 @@
-# WEN Audio Platform 1.4
+# WEN Audio Platform 2.0
 
+> **发行版本 2.0.0 ｜ 通信协议 1.4（最低客户端 1.0）**
+>
 > WEN 音频生态的统一基础设施：**身份体系、数据标准、事件机制、任务交接、SDK**，
 > 以及 1.3 起新增的**本机能力说明书**（发现 → 登记 → 验证 → 对外读取）。
 > 1.1 起提供**通用域接口**：Cleaner / Library 使用 `wen.audio.asset`，Audio Bus 使用

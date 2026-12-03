@@ -1,6 +1,6 @@
 # WEN Audio Platform 1.4 — API 参考
 
-> 版本：1.4.0 ｜ 协议：1.4（最低客户端 1.0）｜ 传输：Named Pipe + JSON-RPC 2.0（帧=单行 JSON + `\n`，上限 16MiB）
+> 发行版本：2.0.0 ｜ 协议：1.4（最低客户端 1.0）｜ 传输：Named Pipe + JSON-RPC 2.0（帧=单行 JSON + `\n`，上限 16MiB）
 > 方法名常量：`src/WEN.Audio.Contracts/JsonRpcModel.cs` → `Methods`（47 个 Host 方法 + 1 个通知）
 > 能力授权表：`src/WEN.Audio.Security/Security.cs` → `AuthorizationService`（枚举能力 + 字符串声明按“或”合并）
 > 通用接口：`docs/Spec/universal-interface.md`；决策：`docs/ADR/ADR-011-universal-domain-interface.md`
