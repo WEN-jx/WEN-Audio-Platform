@@ -356,7 +356,7 @@ tests/Integration/SessionLifecycleTests.cs(108,51): warning xUnit1031:
 
 ### S2 — 会阻塞后续开发
 
-#### S2-1 Audio Bus 未上报插件探测 → 说明书里的插件全是"未知"
+#### S2-1 Audio Bus 未上报插件探测 → 说明书里的插件全是"未知" —— ✅ 已修复（2026-12-03，见 §15）
 
 - 证据：
   - Audio Bus 的 `Integration/PlatformContract.cs:45` `ClientProtocolVersion = "1.0"`；
@@ -406,7 +406,7 @@ tests/Integration/SessionLifecycleTests.cs(108,51): warning xUnit1031:
     该路径在本机**不存在**；真实代码在 `E:\项目\WEN Sound Cleaner\src`。
   - 该 SOP 的编号体系还是 1.0 时代（"接入 WEN Audio Platform 1.0"）。
 
-#### S2-6 Audio Bus 注册成了 `Tool`，不是 `AudioBus`
+#### S2-6 Audio Bus 注册成了 `Tool`，不是 `AudioBus` —— ✅ 已修复（见 §15）
 
 - 证据：`WENAudioBus-V3/src/WenAudioBus/Integration/PlatformContract.cs:269` `public const string Kind = "Tool";`
   （`:265` 注释写明对应 `ApplicationKind.Tool = 6`）。
@@ -690,3 +690,51 @@ dotnet test  WEN-Audio-Platform.slnx              → 211 例通过，0 失败 0
 `WENSoundCleaner.Tests` 816 通过、`WENSoundCleaner.UiTests` 238 通过，合计 **1054 通过 0 失败**。
 说明 1.2 → 1.4 对 Cleaner 是向后兼容的（它只用到 1.0–1.1 级 API）。
 注意：这只证明"能编译能跑"，不证明 Cleaner 用上了 1.4——它的 `ProtocolVersion` 仍是 `"1.0"`。
+
+---
+
+## 15. 闭环 2 落地记录（2026-12-03，Audio Bus 仓库提交 `89d18a9`）
+
+| 项 | 改动 | 验证 |
+|---|---|---|
+| S2-6 身份错误 | `PlatformIdentity.Kind`：`"Tool"`(6) → `"AudioBus"`(7)。此前 Host 按类型找音频权威时找不到它，`ListApplications` 也会过滤掉 | `Stage6 S6-MOD-006` 输出 `kind=AudioBus`；全仓库静态 357 通过 |
+| 协议 1.0 → 1.4 | `ClientProtocolVersion = "1.4"`；注册报文补 `protocolVersion` + `capabilityDeclarations`（声明 `platform.capability.verify`）；方法白名单加 `ReportPluginProbe`；错误码加 `PluginProbeRejected(-32085)` | `S6-STA-004/005` 逐字比对 Platform 1.4 源码通过；`S6-MOD-001` 七键形状通过 |
+| S2-1 探测不上报 | `PluginRackViewModel` 在隔离试加载后抛 `PluginProbed` 事件（纯数据，不引用 Integration）；组合根 `App.xaml.cs` 订阅并 fire-and-forget 转发；`PlatformAdapter.TryReportPluginProbeAsync` 不抛异常 | `S6-RUN-001/002` 真实管道握手与线格式通过 |
+
+验收（`WEN_PLATFORM_REPO=E://项目//platform`）：
+
+```
+WENAudioBus.slnx                     → 0 错误 0 警告
+tools/WenBusVerify/WenBusVerify.csproj → 0 错误（1 条既有 CS8600，非本次改动）
+Stage 6（--id S6）                    → 28 通过 / 0 失败 / 2 阻塞
+全仓库静态（--static-only）           → 357 通过 / 1 失败 / 2 阻塞
+```
+
+三处需要说明的"非我引起"，都做了对照实验而不是嘴上排除：
+
+1. **`S6-RUN-010/011` 阻塞**：本机有正在运行的 WEN 实例，验收器无法再起一份来采样。
+   需要退出该实例后重跑；我没有终止用户正在使用的程序。
+2. **`V2-5-MIX-012` 失败**：64 轨混音吞吐 19.3x < 50x 阈值。
+   用 `git stash` 退回原始代码复跑，**同样失败** → 既有环境性能问题，与本轮无关。
+3. **`S6-RUN-012` 曾连续失败**：原始代码 PASS/FAIL/PASS，我的改动 PASS×3，
+   属机器负载抖动（我在并行构建）。
+
+### 顺带修掉的验收器缺陷
+
+`tools/WenBusVerify/PlatformMock.cs` 的兼容性判定写死了 `client is "1.0" or "1.5"`，
+与真实 Host 的规则（同 major 且不低于最低版本）不一致。客户端一升到 1.4，
+**6 个运行时用例集体误报"版本不支持"**，失败信息还长得像产品缺陷。
+已改为镜像真实规则（`IsSupportedClientVersion`），以后客户端再升版不会重演。
+
+### 仍缺一次真机联调
+
+平台侧已由 Platform 自己的集成测试证明（`Audio_Bus_Client_Can_Read_Plugin_Capabilities`、
+`Plugin_Probe_Report_Raises_Level...`）；Bus 侧由 mock 证明。**唯一没做的**是
+"真 Host + 真 Bus 进程"同时运行的联调，因为它需要一个可用的桌面会话、且要退出用户当前实例。
+
+联调步骤（待用户同意后执行）：
+1. 启动 `E://项目//platform//src//WEN.Audio.Platform//bin//Debug//net10.0-windows//WEN.Audio.Platform.Host.exe`
+2. 启动新构建的 Audio Bus（`E://WEN//WENAudioBus-V3`）
+3. 在 Platform 侧 `ListApplications` 应看到 `wen.audio-bus` / `kind=AudioBus` / `capabilityDeclarations` 含 `platform.capability.verify`
+4. 在 Bus 里加载一个 VST3，Platform 侧 `GetTool` 的 `host-load` 应从 `Discovered` 变 `Invocable`；
+   崩溃插件应停留原等级且 `doesNotSupport` 记下失败原因
