@@ -738,3 +738,63 @@ Stage 6（--id S6）                    → 28 通过 / 0 失败 / 2 阻塞
 3. 在 Platform 侧 `ListApplications` 应看到 `wen.audio-bus` / `kind=AudioBus` / `capabilityDeclarations` 含 `platform.capability.verify`
 4. 在 Bus 里加载一个 VST3，Platform 侧 `GetTool` 的 `host-load` 应从 `Discovered` 变 `Invocable`；
    崩溃插件应停留原等级且 `doesNotSupport` 记下失败原因
+
+---
+
+## 16. 闭环 3 落地记录（2026-12-03，Library 提交 `63e9346`）
+
+只改 `src/vendor/` 与 `WENSoundLibrary.Core/Platform/**`，**未触碰**工作区既有的 16 项 AI 分类改动
+（提交前后 `git status` 均为 16 项）。
+
+### 16.1 vendor 1.2 → 1.4 的真实差异面
+
+同步 15 个 `.cs` 后，git 只认 5 个文件有实质变化：
+
+| 文件 | 变化 |
+|---|---|
+| `WEN.Audio.Contracts/UniversalModel.cs` | `Current` 1.2 → 1.4 |
+| `WEN.Audio.Contracts/JsonRpcModel.cs` | 新增 1.3/1.4 的方法常量与 feature 常量 |
+| `WEN.Audio.Contracts/FileModel.cs` | 文件身份相关 DTO |
+| `WEN.Audio.SDK/PlatformClient.cs` | 新增说明书 / 扫描历史 / 探测上报等方法 |
+| `WEN.Audio.Contracts/ToolModel.cs` | **新增文件**（能力说明书全部 DTO） |
+
+其余 10 个文件（`Enums.cs`、`AssetModel.cs`、`TasksModel.cs` 等）在 1.2 与 1.4 之间**逐字相同**——
+1.3/1.4 是纯增量。这也解释了为什么 Library 升级后**一行都不用改就能编译**。
+
+### 16.2 改了什么
+
+| 项 | 改动 |
+|---|---|
+| S2-4 版本落后 | vendor 同步到 1.4；`PlatformConstants` 声明 `platform.capability.read`；`PlatformGateway` 传入 `CapabilityDeclarations` |
+| S1-1 断线失聪 | `EventProcessor` 监听 `StateChanged`，回到 `Connected` 时用新 client 重新订阅（重连时网关会重建 client，订阅只挂在旧的上面） |
+| S2-2 哈希死等 | 新增 `AssetVersionCreated` 消费：`Version.ContentSnapshot` 为 `Computed` 时用 `Hash` 回填本地指纹 |
+| S2-3 静默丢事件 | 见 §16.3（**未按原方案实现**） |
+
+### 16.3 为什么 S2-3 没有按"不 ACK"实现
+
+原方案是：遇到未知事件类型时抛异常，让 SDK 不 ACK，靠重连重投。
+
+这在 Library 里会造成**整条事件流停摆**，机制很具体：
+
+1. 未知事件 `seq=N` 不 ACK → 本地游标停在 `N-1`；
+2. 下一条 `seq=N+1` 到达 → `ProcessAsync` 判为"序号缺口" → 进 `_gapBuffer` 等待补拉；
+3. 而补拉永远不会发生（游标不动）→ **之后所有事件都进缓冲，一条也不处理**；
+4. 用户看到的是"连接正常、但改名/移动/任务完成全都不跟随"，只能重启。
+
+一条未知事件换来全局停摆，代价远大于漏掉它。
+
+实际实现：**推进游标 + 四路可见**（`UnsupportedEventCount` 计数、`LastUnsupportedEventType`、
+`IAppLog.Warn`、状态区 `Notice`），并把"已知但刻意不消费"的类型写成显式分支，
+让 `default` 只代表"真的不认识"。测试 `UnknownEventType_IsReported_AndDoesNotStallTheStream`
+断言的就是这一点：未知事件之后，后续正常事件仍能被处理，`PendingGapCount == 0`。
+
+### 16.4 验收
+
+```
+dotnet build WEN-Sound-Library.slnx      → 0 错误
+dotnet test                              → Core 311 通过 / Integration 57 通过 / 0 失败 / 2 跳过
+```
+
+2 例跳过是 `RealPlatformClosedLoopTests`（需要真实 Platform Host）。
+新增 `PlatformV14Tests` 8 例：版本断言、说明书 JSON 解析、重连重订阅、重连前不误订阅、
+版本事件回填正/负例、未知事件不卡流、刻意忽略不留噪音。
