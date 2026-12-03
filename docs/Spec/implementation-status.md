@@ -3,7 +3,7 @@
 > 维护规则：**文档只写代码里有证据的事**。已实现 → 给代码位置；未实现 → 明确标 `未实现`；
 > 已废弃 → 标 `已废弃` 并说明替代方案。不把规划写成已完成。
 >
-> 最近核对：2026-12-02（Platform 1.3 / 协议 1.3 / Schema 4）
+> 最近核对：2026-12-03（Platform 1.4 / 协议 1.4 / Schema 5）
 
 ## 1. 本轮修正的文档与代码不符项
 
@@ -143,6 +143,54 @@
 1. 只读：不启动、不修改、不删除任何东西（CLI 探测是唯一例外，且需显式允许）。
 2. 失败进 `errors` 不抛出：一个目录没权限不该让整轮扫描失败。
 3. 没证据就留 `null`：不猜厂商、不猜版本、不猜"应该能加载"。
+
+## 5. 1.4 增补：增量扫描、音源库分类、插件探测协作
+
+### 5.1 真正完成（有代码 + 有测试，且在本机真实跑过）
+
+| 能力 | 代码位置 | 证据 |
+|------|----------|------|
+| 增量扫描（作用域签名 + 跳过复用） | `Discovery/CapabilityCatalog.cs`、`DiscoveryOptions.cs`（`ScanSignature`） | 本机：3.8 s → **0.44 s**，跳过 20 个作用域，`unchanged=279 updated=0` |
+| 深度可控的目录签名（不漏就地升级） | `ScanSignature.ForTree` | Unit 1 例（深层文件改动签名必变）+ Integration `Test06` |
+| 注册表活动签名（子键数 + 最新写入时间） | `NativeRegistry.SubKeyActivity` | 本机实测；只数子键会漏版本升级 |
+| 扫描变化记录（Added/Updated/Moved/Restored/Missing） | `Storage/ScanStateStore.cs`、`CapabilityCatalog` | Unit 1 例跑六轮完整状态变迁；Integration 1 例 |
+| 位置历史保留（旧路径标 `exists=false`） | `CapabilityCatalog.MergeLocationHistory` | Unit 1 例 |
+| 音源库根目录管理（增删查） | `CapabilityCatalog`、`ProtocolHandler` | Unit 3 例 + Integration 1 例（含权限拒绝） |
+| 音源库自动探测（名字 + 内容双校验） | `CapabilityCatalog.ProbeLibraryCandidates` / `LooksLikeAudioContent` | 本机：识别 `E://音源库`，挡掉 2 个 SteamLibrary |
+| 库 / 素材目录分类 | `Scanners/ContentScanners.cs`（`SampleLibraryScanner`） | 本机 2 条 `SampleDirectory`（Krotos 1955 音频/4.6 GB，Waves 1626/269 MB）；Unit 4 例 |
+| 插件探测上报与等级提升 | `CapabilityCatalog.ApplyPluginProbeAsync` | Unit 3 例 + Integration 2 例（含身份不可冒充） |
+| CLI 双探测（`--version` + `--help`）与稳定性 | `CliProbe.cs` | 本机 24 个：11 个 `Invocable`（`Stable`）、3 个 `Unstable`、7 个 GUI `Absent` |
+| 结构化能力说明（supports/doesNotSupport/确认/人工/费用/依赖/稳定性） | `Contracts/ToolModel.cs`、各扫描器 | 全部条目填充；Unit/Integration 断言字段存在 |
+| GUI 自动化弱信号（控制台子系统 / `.tlb` / App Paths） | `PcSoftwareScanner.DetectAutomationSignals` | 只给弱信号，等级停在 `Discovered`，不启动程序 |
+
+### 5.2 部分完成
+
+| 项 | 现状 |
+|----|------|
+| 插件加载/参数/音频三级验证 | **契约与记账已完成**（`ReportPluginProbe`），但 Audio Bus 侧尚未接入，本机 69 个插件上报数为 0，全部停在 `Discovered` |
+| `Controllable` 等级 | 提升逻辑已实现（`automationVerified=true` 时触发），无真实样本 |
+| 音源库版本号 | 能从描述文件里正则读到就读，读不到留 `null`；`.nicnt` 是私有二进制格式，不强行解析 |
+
+### 5.3 未实现
+
+| 项 | 说明 |
+|----|------|
+| USN Journal 增量 | 需要管理员权限与常驻服务，与"单 Host 按需退出"冲突 |
+| 按单插件粒度的缓存 | 目前跳到"作用域"级；插件上千后可按单插件 (mtime,size) 命中 |
+| GUI 自动化实测 | 扫描期间不启动 GUI 程序，因此只能给弱信号，不能给结论 |
+| Audio Bus 侧上报代码 | 属跨仓库改动，本轮未动（边界：不擅自修改其他仓库） |
+
+### 5.4 本轮修掉的缺陷
+
+| # | 问题 | 表现 | 处理 |
+|---|------|------|------|
+| 1 | 顶层目录签名漏掉就地升级 | 改 `moduleinfo.json` 版本后重扫 `updated=0` | 签名下探 2–3 层（`ForTree`） |
+| 2 | 只数注册表子键漏掉版本升级 | 升级不改变子键数 | 加"最新写入时间" |
+| 3 | 跳过的扫描器让 summary 显示"0 条" | 把"没变化"说成"什么都没有" | 复用库里记录并计入 `unchanged` |
+| 4 | `NeedsReview` 每轮被判为"变化" | 6 条注册表残留每轮 `updated=6` | 只比"状态是否变了"，不再要求必须是 `Active` |
+| 5 | 根目录吞并子库 | 音源盘根被当成一个库 | 根目录只在自带描述文件时成条，且不向下找描述文件 |
+| 6 | 音频数与文件数共用上限 | Waves 的 1626 个音频被 20000 个文件挤成 107 | 两个上限分开 |
+| 7 | 自动探测只看名字 | 2 个 SteamLibrary 被当成音源库 | 加内容校验（两层内 ≥5 个音频或描述文件） |
 
 ---
 

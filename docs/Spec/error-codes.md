@@ -103,6 +103,12 @@
 | -32081 | DISCOVERY_FAILED | 扫描整体失败（单个目录失败只进 summary.errors，不报此码） |
 | -32082 | TOOL_VERIFICATION_UNSUPPORTED | 该类型暂不支持此验证方式 |
 
+### 2.11 音源库与插件探测（v1.4，-32083..-32085）
+
+| -32083 | LIBRARY_ROOT_NOT_FOUND | 该音源库根目录未登记 |
+| -32084 | LIBRARY_ROOT_UNAVAILABLE | 目录不存在或不可访问（添加时校验） |
+| -32085 | PLUGIN_PROBE_REJECTED | 上报内容不可接受（如目标不是插件类型） |
+
 ## 3. 码段分配规则（ADR-010：冻结）
 
 - `-32700..-32603`：JSON-RPC 标准，禁止挪用。

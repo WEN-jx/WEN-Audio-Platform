@@ -21,7 +21,7 @@ PRAGMA（每次连接建立时应用，`PlatformDatabase.ApplyPragmas`）：
 **并发模型**（ADR-005）：单写入者（Host）串行化所有写操作（`WriteAsync` 闸门 + 事务）；
 多读者通过独立连接并发读（WAL 不阻塞读者）。
 
-## 2. 表清单（v4，17 表）
+## 2. 表清单（v5，21 表）
 
 v1 建 10 表；v2 给 `applications` 加 `document` 列；v3 新增 `asset_file_map` 与 `event_delivery_failures`。
 
@@ -179,6 +179,33 @@ v1 建 10 表；v2 给 `applications` 加 `document` 列；v3 新增 `asset_file
 `missing`、`elapsed_ms`、`errors`（JSON 数组）、`document`。
 
 > 记的是"这一轮发生了什么"，用于回答"上次扫描是什么时候、漏了什么"。
+
+### 2.18 library_roots — 音源库根目录（v5）
+
+`path`（PK，NOCASE）、`label`、`source`（user/auto）、`added_at`、`is_available`、`discovered_count`。
+
+> 只存"根在哪里"。库本身仍是 `tools` 里的 `SampleLibrary` / `SampleDirectory` 记录。
+
+### 2.19 scan_state — 增量扫描签名（v5）
+
+`scope`（PK，形如 `vst3@c://program files\common files\vst3`）、`signature`、`last_scanned_at`、`record_count`。
+
+> 每轮覆盖。签名 = 条目数 + 最新写入时间（深度 2–3 层），见 ADR-016。
+
+### 2.20 discovery_changes — 逐条变化（v5）
+
+`change_id` PK AUTOINCREMENT、`run_id`、`tool_id`、`tool_name`、`kind`、`changed_at`、`detail`；
+索引 `ix_changes_run`、`ix_changes_tool`。
+
+> **只增不覆盖**：`Updated` 与 `Moved` 分开记，`Restored` 不计入 `Added`。
+
+### 2.21 plugin_probe_reports — 插件探测上报（v5）
+
+`report_id` PK、`tool_id`、`cid`、`reported_by`、`load_outcome`、`parameters_read`、
+`parameters_write`、`audio_processed`、`automation`、`notes`、`reported_at`；
+索引 `ix_probe_tool`、`ix_probe_cid`。
+
+> 原始证据保留每一次，便于追责与重放；能力等级由 `tools` 的投影列反映。
 
 ## 3. 迁移规则（ADR-010 / ADR-013）
 

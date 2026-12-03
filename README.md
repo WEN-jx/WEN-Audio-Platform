@@ -1,4 +1,4 @@
-# WEN Audio Platform 1.3
+# WEN Audio Platform 1.4
 
 > WEN 音频生态的统一基础设施：**身份体系、数据标准、事件机制、任务交接、SDK**，
 > 以及 1.3 起新增的**本机能力说明书**（发现 → 登记 → 验证 → 对外读取）。
@@ -9,6 +9,9 @@
 > **1.3 增补**：本机能力说明书——扫描已装软件/VST3/VST2/预设/音源库/CLI/本地模型/SDK，
 > 统一成带**调用方式、验证等级、风险等级、已知限制**的结构化说明书，
 > 让 Sound Designer 不必自己研究"电脑里装了什么"。
+> **1.4 增补**：增量扫描（279 条 3.8 s → 0.44 s）、扫描变化记录、音源库根目录管理与
+> **库/素材目录分类**、CLI 双探测（版本 + 帮助 + 稳定性）、以及
+> **插件探测上报**——由 Audio Bus 这类有隔离宿主的组件上报，Platform 只记账。
 > 首批接入：WEN Sound Cleaner、WEN Sound Library、WEN Audio Bus；未来：AAX 插件、Pro Tools/DAW、剪映、第三方。
 
 ## 宪法（20 条摘要，全文见交付报告）
@@ -30,12 +33,14 @@ Platform 默认是**一部说明书**，只在主动扫描/验证时才干活。
 
 | 能做 | 不能做（如实） |
 |------|----------------|
-| 扫出本机装了哪些软件、插件、预设、模型、CLI、SDK | 不知道插件加载后是什么声音 |
-| 给出每个能力的调用方式、验证等级、风险等级、限制 | 不做 VST 加载/参数/音频处理验证（需原生宿主） |
-| 重装换盘不换身份；消失只标 Missing 不删记录 | 没有 `Controllable` 等级的真实样本 |
-| Library / Sound Designer 用 5 个方法直接读 | 不代理工具调用 |
+| 扫出本机装了哪些软件、插件、预设、音源库、模型、CLI、SDK | 不知道插件加载后是什么声音 |
+| 给出每个能力的调用方式、验证等级、风险等级、限制 | 不加载插件（由 Audio Bus 隔离宿主探测后上报） |
+| 增量扫描：目录没变就跳过，并记录每次变化 | 没有 `Controllable` 等级的真实样本 |
+| 区分"音源库"与"素材目录"（前者宿主能加载） | 不索引库里的每条声音（那是 Library 的职责） |
+| 重装换盘不换身份；消失只标 Missing 不删记录 | 不代理工具调用 |
 
-实测（本机，1.1 s）：**277 条**——162 软件 / 65 VST3 / 24 CLI / 21 预设集 / 4 VST2 / 1 SDK。
+实测（本机）：**279 条**——162 软件 / 65 VST3 / 24 CLI / 21 预设集 / 4 VST2 / 2 素材目录 / 1 SDK。
+首次深度扫描 3.8–5.5 s，**增量重扫 0.44 s**（跳过 20 个未变化作用域）。
 详细规范：`docs/Spec/tool-catalog.md`；决策记录：`docs/ADR/ADR-015-capability-catalog.md`。
 
 详细架构：`docs/Architecture/architecture.md`；决策记录：`docs/ADR/ADR-001..014`。
@@ -55,7 +60,7 @@ WEN-Audio-Platform/
 │   ├── WEN.Audio.Protocol/       # PlatformServices + JSON-RPC 分发 + 管道服务器
 │   ├── WEN.Audio.Platform/       # Host 组装与入口（--data-dir/--idle-minutes/--verbose）
 │   ├── WEN.Audio.SDK/            # C# 客户端 SDK（连接注册/38 API/事件订阅/自动补拉）
-│   └── WEN.Audio.Discovery/      # 本机能力发现：软件/插件/预设/模型/CLI/SDK 扫描器 + 说明书
+│   └── WEN.Audio.Discovery/      # 能力发现：扫描器 + 增量签名 + 音源库分类 + 插件探测记账
 ├── fixtures/WEN.Audio.Fixtures/  # 合成 WAV 生成器 + 夹具库（禁碰真实库）
 ├── tools/                        # 互操作工具链（见下）
 ├── tests/                        # 9 个测试项目
@@ -74,7 +79,7 @@ WEN-Audio-Platform/
 | `ThirdPartyClient` | 第三方只读接入 + 能力边界负向验证 |
 | `EventSimulator` | 四场景：duplicate-idempotency / consumer-offline / event-loop-guard / out-of-order-ack |
 | `TestRunner` | 一键编排 Host→夹具→E2E→模拟器→第三方→汇总报告 |
-| `CatalogInspector` | 不经 Host 直接跑发现：`scan` / `list` / `verify` / `diag`，可导出 JSON 说明书 |
+| `CatalogInspector` | 不经 Host 直接跑发现：`scan` / `list` / `verify` / `history` / `library` / `diag` |
 
 ## 快速开始
 
@@ -95,6 +100,8 @@ tools/TestRunner/bin/Debug/net10.0/TestRunner.exe all
 tools/CatalogInspector/bin/Debug/net10.0-windows/CatalogInspector.exe scan --data E://Temp//wen-catalog --json E://Temp//catalog.json
 tools/CatalogInspector/bin/Debug/net10.0-windows/CatalogInspector.exe list --data E://Temp//wen-catalog --kind vst3plugin
 tools/CatalogInspector/bin/Debug/net10.0-windows/CatalogInspector.exe diag   # 发现结果为 0 时先看这里
+tools/CatalogInspector/bin/Debug/net10.0-windows/CatalogInspector.exe library --add "E://音源库" --label 主音源库
+tools/CatalogInspector/bin/Debug/net10.0-windows/CatalogInspector.exe history --limit 5
 ```
 
 ## 规范文档（实现以代码为准）
@@ -105,9 +112,9 @@ tools/CatalogInspector/bin/Debug/net10.0-windows/CatalogInspector.exe diag   # �
 - `docs/Spec/task-protocol.md` 任务交接协议（8 方法/授权模型/端到端时序/失败路径）
 - `docs/Spec/error-codes.md` 错误码清单（标准码 + -32001..-32071 平台码）
 - `docs/Spec/state-machines.md` 资产/任务/哈希/位置/操作/连接状态机
-- `docs/Spec/api-reference.md` 38 个协议方法参考 + 能力授权表
-- `docs/Spec/schema.md` SQLite v4 schema（17 表）+ 迁移规则与迁移前备份
-- `docs/Spec/tool-catalog.md` 本机能力说明书（十类对象/五级验证/六档风险/身份规则）
+- `docs/Spec/api-reference.md` 43 个协议方法参考 + 能力授权表
+- `docs/Spec/schema.md` SQLite v5 schema（21 表）+ 迁移规则与迁移前备份
+- `docs/Spec/tool-catalog.md` 本机能力说明书（对象类型/五级验证/六档风险/身份/音源库分类/增量/探测协作）
 - `docs/Spec/implementation-status.md` 实现状态对照（已实现/仅接口/未实现，附代码依据）
 - `docs/Reference/open-source-backing.md` 开源实现背书（StreamJsonRpc / MediaStore / beets / outbox / 迁移惯例 与本平台的逐项对照）
 
@@ -123,16 +130,18 @@ tools/CatalogInspector/bin/Debug/net10.0-windows/CatalogInspector.exe diag   # �
 - `reports/performance-results.md` 性能基准（中量级可复现）
 - `reports/final-acceptance-report.md` 对照验收清单的最终报告（1.2）
 - `reports/capability-catalog-acceptance.md` 能力说明书十项验收（1.3，真实环境与夹具分开）
+- `reports/capability-catalog-1.4-acceptance.md` 增量扫描 / 音源库 / 插件探测 / 跨模块读取（1.4）
 
 ## 已知限制（如实，详见 `docs/Spec/implementation-status.md`）
 
 **能力说明书**
 
-- VST3/VST2 的加载、参数读取、音频处理三级验证**未实现**（需要原生宿主进程，属 Audio Bus/宿主职责）。
+- VST3/VST2 的加载、参数读取、音频处理三级验证**通道已建好但无人上报**：
+  `ReportPluginProbe` 可用，Audio Bus 侧尚未接入，本机 69 个插件全部停在 `Discovered`。
 - 没有任何工具达到 `Controllable` 等级；`Invocable` 只有实测 `--version` 成功的 CLI 工具。
+- 增量扫描按容器签名判定，只改内容且不改 mtime 的场景（极少）会漏。
 - 预设按目录登记（单个预设不成条）；音源库只认标准库描述文件，非标准布局需 `extraRoots`。
 - CLI 扫描跳过批量工具链目录（`usr/bin`、VS、Windows Kits、Android SDK 等），实测本机跳过 551 个 exe。
-- 全量扫描无增量优化；插件到几千个时需要按目录 mtime 改造。
 - 中缀版本号不规格化（`RX 11 Audio Editor` 保留 11），跨大版本升级会表现为"新增 + 消失"。
 
 - 无 Fingerprint / 音频 PCM 哈希：Platform 只接受应用上报的字节级 SHA-256，自己不算哈希、不读文件。

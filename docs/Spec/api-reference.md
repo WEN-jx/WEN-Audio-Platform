@@ -114,6 +114,34 @@ toolCount, tools[], statistics{}, caveats[]`。
 - 未知 `toolId` → `TOOL_NOT_FOUND(-32080)`。
 - `caveats` 是返回值的正式组成部分：它说明本份文档"不知道什么"，下游不得忽略。
 
+## 3d. 扫描历史 / 音源库 / 插件探测（1.4 / ADR-016）
+
+| 方法 | 参数 | 返回 | 所需能力 |
+|------|------|------|----------|
+| `GetScanHistory` | `limit?`（默认 10）, `runId?` | `ScanRunInfo[]`；给 `runId` 时含 `changes[]` | `platform.capability.read` |
+| `ListLibraryRoots` | — | `LibraryRoot[]` | `platform.capability.read` |
+| `AddLibraryRoot` | `path`, `label?` | `LibraryRoot` | `platform.capability.configure` |
+| `RemoveLibraryRoot` | `path` | `{ removed, path }` | `platform.capability.configure` |
+| `ReportPluginProbe` | `toolId?`/`cid?`, `load`, `parametersReadable?`, `parametersWritable?`, `audioProcessed?`, `automationVerified?`, `notes?` | `PluginProbeApplyResult` | `platform.capability.verify` |
+
+`ScanRunInfo`：`runId, startedAt, completedAt, totalFound, added, updated, unchanged, missing, moved,
+incremental, skippedScopes[], elapsedMilliseconds, changes[]`。
+
+`LibraryRoot`：`path, label?, source(user|auto), addedAt, isAvailable, discoveredCount`。
+
+`PluginProbeApplyResult`：`matched, toolId?, previousLevel, level, raisedCapabilities[], note`。
+
+规则：
+
+- `DiscoverTools.incremental`（默认 `true`）：作用域签名不变则跳过，并复用库里记录计入 `unchanged`。
+  设 `false` 强制全量。
+- `missing` 只针对本轮真正扫过的类型；被跳过的类型不参与判定。
+- `AddLibraryRoot` 立即校验目录存在，不存在返回 `LIBRARY_ROOT_UNAVAILABLE(-32084)`。
+- `RemoveLibraryRoot` 只删配置，**不动磁盘上的任何文件**；未登记返回 `LIBRARY_ROOT_NOT_FOUND(-32083)`。
+- `ReportPluginProbe` 的 `reportedBy` **由 Host 从会话注入**，请求里没有这个字段。
+  匹配不到插件时 `matched=false`，但原始上报仍会入库（可能插件还没扫描）。
+- 等级提升严格按"实测到的那一级"：`load=Loaded` 只抬 `host-load`，不会连带抬 `process-audio`。
+
 ## 4. 事件域（3）
 
 | 方法 | 参数 | 返回 | 所需能力 |
