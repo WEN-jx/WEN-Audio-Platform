@@ -15,13 +15,18 @@ namespace WEN.Audio.Discovery;
 /// - 32 位插件在 64 位宿主下需要桥接，本平台不做桥接；
 /// - 同样不做加载验证。
 /// </summary>
-public sealed class Vst2Scanner : IToolScanner
+public sealed class Vst2Scanner : IToolScanner, IIncrementalScanner
 {
     private const string EntryPointMarker = "VSTPluginMain";
 
     public IReadOnlyList<ToolKind> Kinds => [ToolKind.Vst2Plugin];
 
     public string Name => "vst2";
+
+    public IEnumerable<(string Scope, string Signature)> GetScopes(ScanContext context) =>
+        Roots(context)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(root => ($"vst2@{root.ToLowerInvariant()}", ScanSignature.ForTree(root, maxDepth: 2)));
 
     public Task<ScanOutcome> ScanAsync(ScanContext context)
     {
@@ -169,6 +174,9 @@ public sealed class Vst2Scanner : IToolScanner
                 Invocation = InvocationKind.FileInterface,
                 Level = VerificationLevel.Identified,
                 Risk = RiskLevel.ReadOnly,
+                Supports = ["确认 DLL 是 VST2 插件", "读取安装路径与版本"],
+                DoesNotSupport = ["确认插件能否被加载"],
+                Stability = AutomationStability.Stable,
             },
             new()
             {
@@ -181,6 +189,10 @@ public sealed class Vst2Scanner : IToolScanner
                 Level = VerificationLevel.Discovered,
                 Risk = RiskLevel.Normal,
                 Limitation = "未做加载验证；VST2 已停止授权，可加载的宿主有限。",
+                Supports = ["在支持 VST2 的宿主中加载"],
+                DoesNotSupport = ["在 Platform 进程内加载", "在 64 位宿主中直接加载 32 位插件（需桥接）"],
+                ExternalDependencies = ["vst2-host"],
+                Stability = AutomationStability.Unknown,
             },
         };
 

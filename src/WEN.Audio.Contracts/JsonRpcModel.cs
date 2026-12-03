@@ -121,6 +121,13 @@ public static class Methods
     public const string GetTool = "GetTool";
     public const string VerifyTools = "VerifyTools";
     public const string GetToolCatalog = "GetToolCatalog";
+
+    // v1.4 扫描历史 / 音源库根目录 / 插件探测上报
+    public const string GetScanHistory = "GetScanHistory";
+    public const string ListLibraryRoots = "ListLibraryRoots";
+    public const string AddLibraryRoot = "AddLibraryRoot";
+    public const string RemoveLibraryRoot = "RemoveLibraryRoot";
+    public const string ReportPluginProbe = "ReportPluginProbe";
 }
 
 /// <summary>推送用通知方法名。</summary>
@@ -190,6 +197,11 @@ public static class ErrorCodes
     public const int DiscoveryFailed = -32081;
     public const int ToolVerificationUnsupported = -32082;
 
+    // 音源库 / 插件探测（v1.4）
+    public const int LibraryRootNotFound = -32083;
+    public const int LibraryRootUnavailable = -32084;
+    public const int PluginProbeRejected = -32085;
+
     public static string NameOf(int code) => code switch
     {
         ParseError => "PARSE_ERROR",
@@ -225,6 +237,9 @@ public static class ErrorCodes
         ToolNotFound => "TOOL_NOT_FOUND",
         DiscoveryFailed => "DISCOVERY_FAILED",
         ToolVerificationUnsupported => "TOOL_VERIFICATION_UNSUPPORTED",
+        LibraryRootNotFound => "LIBRARY_ROOT_NOT_FOUND",
+        LibraryRootUnavailable => "LIBRARY_ROOT_UNAVAILABLE",
+        PluginProbeRejected => "PLUGIN_PROBE_REJECTED",
         _ => "UNKNOWN",
     };
 }

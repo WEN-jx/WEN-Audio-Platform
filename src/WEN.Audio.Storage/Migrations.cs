@@ -88,6 +88,26 @@ public sealed class Migration0004CapabilityCatalog : IMigration
     }
 }
 
+/// <summary>v1.4 迁移：增量扫描状态、扫描历史、音源库根目录、插件探测上报。</summary>
+public sealed class Migration0005IncrementalScan : IMigration
+{
+    public int Version => 5;
+    public string Name => "incremental-scan-and-probe-v1";
+
+    public Task ApplyAsync(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        foreach (var ddl in SchemaStatements.IncrementalScanTables)
+        {
+            using var cmd = connection.CreateCommand();
+            cmd.Transaction = transaction;
+            cmd.CommandText = ddl;
+            cmd.ExecuteNonQuery();
+        }
+
+        return Task.CompletedTask;
+    }
+}
+
 /// <summary>迁移执行器：按版本顺序应用；迁移前强制备份，失败回滚且原库不受损。</summary>
 public sealed class MigrationRunner
 {
@@ -104,6 +124,7 @@ public sealed class MigrationRunner
             new Migration0002ApplicationDocument(),
             new Migration0003AssetFileMap(),
             new Migration0004CapabilityCatalog(),
+            new Migration0005IncrementalScan(),
         ];
         _backupPolicy = backupPolicy ?? MigrationBackupPolicy.Default;
     }

@@ -117,6 +117,45 @@ public sealed class PlatformClient : IAsyncDisposable
         await CallAsync<ToolCatalogDocument>(Methods.GetToolCatalog,
             TokenParams(query ?? new ToolQuery()), ct);
 
+    // ---------------- 扫描历史 / 音源库 / 插件探测（v1.4） ----------------
+
+    /// <summary>最近若干次扫描的账；给定 runId 时返回该次的逐条变化。</summary>
+    public async Task<IReadOnlyList<ScanRunInfo>> GetScanHistoryAsync(
+        int limit = 10, string? runId = null, CancellationToken ct = default) =>
+        await CallAsync<List<ScanRunInfo>>(Methods.GetScanHistory,
+            TokenParams(new { limit, runId }), ct);
+
+    public async Task<IReadOnlyList<LibraryRoot>> ListLibraryRootsAsync(CancellationToken ct = default) =>
+        await CallAsync<List<LibraryRoot>>(Methods.ListLibraryRoots, TokenParams(), ct);
+
+    /// <summary>添加音源库根目录（需要 platform.capability.configure）。</summary>
+    public async Task<LibraryRoot> AddLibraryRootAsync(
+        string path, string? label = null, CancellationToken ct = default) =>
+        await CallAsync<LibraryRoot>(Methods.AddLibraryRoot, TokenParams(new { path, label }), ct);
+
+    public async Task RemoveLibraryRootAsync(string path, CancellationToken ct = default) =>
+        await CallAsync<JsonObject>(Methods.RemoveLibraryRoot, TokenParams(new { path }), ct);
+
+    /// <summary>
+    /// 上报插件探测结果（需要 platform.capability.verify）。
+    /// 由具备安全宿主能力的产品调用——目前是 WEN Audio Bus。
+    /// reportedBy 由 Host 从会话注入，客户端无需也不能指定。
+    /// </summary>
+    public async Task<PluginProbeApplyResult> ReportPluginProbeAsync(
+        PluginProbeReport report, CancellationToken ct = default) =>
+        await CallAsync<PluginProbeApplyResult>(Methods.ReportPluginProbe, TokenParams(new
+        {
+            toolId = report.ToolId,
+            cid = report.Cid,
+            name = report.Name,
+            load = report.Load,
+            parametersReadable = report.ParametersReadable,
+            parametersWritable = report.ParametersWritable,
+            audioProcessed = report.AudioProcessed,
+            automationVerified = report.AutomationVerified,
+            notes = report.Notes,
+        }), ct);
+
     // ---------------- 资产 ----------------
 
     public async Task<Asset> CreateAssetAsync(AssetDraft draft, CancellationToken ct = default) =>

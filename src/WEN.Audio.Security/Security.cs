@@ -152,6 +152,14 @@ public static class AuthorizationService
         [Methods.GetToolCatalog] = [CapabilityNames.CapabilityRead],
         [Methods.DiscoverTools] = [CapabilityNames.CapabilityDiscover],
         [Methods.VerifyTools] = [CapabilityNames.CapabilityVerify],
+
+        // v1.4
+        [Methods.GetScanHistory] = [CapabilityNames.CapabilityRead],
+        [Methods.ListLibraryRoots] = [CapabilityNames.CapabilityRead],
+        [Methods.AddLibraryRoot] = [CapabilityNames.CapabilityConfigure],
+        [Methods.RemoveLibraryRoot] = [CapabilityNames.CapabilityConfigure],
+        // 探测结果只接受已声明 verify 的应用上报（目前是 Audio Bus）。
+        [Methods.ReportPluginProbe] = [CapabilityNames.CapabilityVerify],
     };
 
     /// <summary>无需令牌的方法（注册/握手/健康检查）。</summary>

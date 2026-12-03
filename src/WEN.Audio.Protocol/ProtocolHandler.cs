@@ -179,8 +179,48 @@ public sealed class ProtocolHandler
                 ct)),
             Methods.GetToolCatalog => Node(await _services.GetToolCatalogAsync(ToolQuery(request.Params), ct)),
 
+            // v1.4 扫描历史 / 音源库根目录 / 插件探测上报
+            Methods.GetScanHistory => Node(await _services.GetScanHistoryAsync(
+                request.Params?["limit"]?.Int64() is { } limit ? (int)limit : 10,
+                request.Params?["runId"]?.Str(), ct)),
+            Methods.ListLibraryRoots => Node(await _services.ListLibraryRootsAsync(ct)),
+            Methods.AddLibraryRoot => Node(await _services.AddLibraryRootAsync(
+                request.Params?["path"]?.Str() ?? throw PlatformException.Param("path required"),
+                request.Params?["label"]?.Str(), ct)),
+            Methods.RemoveLibraryRoot => Node(await _services.RemoveLibraryRootAsync(
+                request.Params?["path"]?.Str() ?? throw PlatformException.Param("path required"), ct)),
+            Methods.ReportPluginProbe => Node(await HandleReportPluginProbeAsync(session, request, ct)),
+
             _ => throw new PlatformException(ErrorCodes.MethodNotFound, $"Unknown method '{method}'."),
         };
+    }
+
+    /// <summary>
+    /// 插件探测上报。两条硬规则：
+    /// 1. ReportedBy 一律取会话的应用 ID，**不信任调用方自报**——否则谁都能冒充 Audio Bus；
+    /// 2. 上报即记账，匹配不到插件不算错误（可能还没扫描），但要如实告诉调用方。
+    /// </summary>
+    private async Task<JsonNode> HandleReportPluginProbeAsync(
+        ApplicationSession session, JsonRpcRequest request, CancellationToken ct)
+    {
+        var payload = Deserialize<PluginProbeRequest>(request.Params);
+        var report = new PluginProbeReport
+        {
+            // 不信任调用方自报的身份：一律用会话里的应用 ID。
+            ReportedBy = session.ApplicationId,
+            ToolId = payload.ToolId,
+            Cid = payload.Cid,
+            Name = payload.Name,
+            Load = payload.Load,
+            ParametersReadable = payload.ParametersReadable,
+            ParametersWritable = payload.ParametersWritable,
+            AudioProcessed = payload.AudioProcessed,
+            AutomationVerified = payload.AutomationVerified,
+            Notes = payload.Notes,
+            ReportedAt = DateTimeOffset.UtcNow,
+        };
+
+        return Node(await _services.ReportPluginProbeAsync(report, ct));
     }
 
     private async Task<JsonNode> HandleDiscoverToolsAsync(JsonRpcRequest request, CancellationToken ct)
@@ -418,6 +458,31 @@ public sealed class ProtocolHandler
 
     private static JsonNode Node<T>(T value) =>
         JsonSerializer.SerializeToNode(value, JsonDefaults.Wire)!;
+}
+
+/// <summary>
+/// 插件探测上报的线格式。与 <see cref="PluginProbeReport"/> 分开是刻意的：
+/// ReportedBy 由 Host 从会话注入，不接受客户端填写，所以线上 DTO 里没有这个字段。
+/// </summary>
+public sealed record PluginProbeRequest
+{
+    public string? ToolId { get; init; }
+
+    public string? Cid { get; init; }
+
+    public string? Name { get; init; }
+
+    public PluginLoadOutcome Load { get; init; } = PluginLoadOutcome.NotAttempted;
+
+    public bool? ParametersReadable { get; init; }
+
+    public bool? ParametersWritable { get; init; }
+
+    public bool? AudioProcessed { get; init; }
+
+    public bool? AutomationVerified { get; init; }
+
+    public string? Notes { get; init; }
 }
 
 public sealed record CompatibilityRequest

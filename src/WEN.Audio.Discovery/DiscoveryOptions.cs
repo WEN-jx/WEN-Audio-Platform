@@ -173,3 +173,147 @@ public interface IToolScanner
 
     Task<ScanOutcome> ScanAsync(ScanContext context);
 }
+
+/// <summary>
+/// 支持增量扫描的扫描器：能给出"作用域 + 签名"，签名没变就能整块跳过。
+/// </summary>
+/// <remarks>
+/// 签名的取舍：只看**容器**（目录顶层条目数 + 最新写入时间），不看内容。
+/// 这样一次判定只要一次目录枚举，而"往目录里加了个插件"必然改变这两个值之一。
+/// 局限：只改文件内容、不改文件名和目录归属时签名不变——插件升级属于这种情况，
+/// 所以增量模式下要靠用户主动全量（<c>incremental=false</c>）或 VerifyTools 兜底，
+/// 这个取舍写在 ADR-016 里。
+/// </remarks>
+public interface IIncrementalScanner : IToolScanner
+{
+    IEnumerable<(string Scope, string Signature)> GetScopes(ScanContext context);
+}
+
+/// <summary>作用域签名的统一算法（扫描器与测试共用，避免各写一套）。</summary>
+public static class ScanSignature
+{
+    /// <summary>目录签名：顶层条目数 + 最新写入时间刻度。读不到返回 "unavailable"（永不与历史相等，强制重扫）。</summary>
+    public static string ForDirectory(string root)
+    {
+        try
+        {
+            if (!Directory.Exists(root))
+            {
+                return "missing";
+            }
+
+            var count = 0;
+            long latest = 0;
+
+            foreach (var entry in Directory.EnumerateFileSystemEntries(root))
+            {
+                count++;
+                var stamp = Directory.Exists(entry)
+                    ? Directory.GetLastWriteTimeUtc(entry).Ticks
+                    : File.GetLastWriteTimeUtc(entry).Ticks;
+
+                if (stamp > latest)
+                {
+                    latest = stamp;
+                }
+            }
+
+            return $"{count}:{latest}";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return "unavailable";
+        }
+    }
+
+    /// <summary>
+    /// 目录树签名：限定深度内的条目数 + 最新写入时间。
+    ///
+    /// 为什么不能只看顶层：插件"就地升级"只改内部文件，顶层目录 mtime 不变，
+    /// 只看顶层会把升级漏掉——那正是最需要发现的变更。深度由调用方按扫描器特性给，
+    /// 并用 maxEntries 兜住异常巨大的目录（截断即认为"不可判定"，强制重扫）。
+    /// </summary>
+    public static string ForTree(string root, int maxDepth, int maxEntries = 5000)
+    {
+        if (!Directory.Exists(root))
+        {
+            return "missing";
+        }
+
+        var count = 0;
+        long latest = 0;
+        var truncated = false;
+
+        void Walk(string directory, int depth)
+        {
+            if (count >= maxEntries)
+            {
+                truncated = true;
+                return;
+            }
+
+            IEnumerable<string> entries;
+            try
+            {
+                entries = Directory.EnumerateFileSystemEntries(directory, "*", SearchOption.TopDirectoryOnly);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                return;
+            }
+
+            foreach (var entry in entries)
+            {
+                if (count >= maxEntries)
+                {
+                    truncated = true;
+                    return;
+                }
+
+                count++;
+                try
+                {
+                    var stamp = Directory.Exists(entry)
+                        ? Directory.GetLastWriteTimeUtc(entry).Ticks
+                        : File.GetLastWriteTimeUtc(entry).Ticks;
+
+                    if (stamp > latest)
+                    {
+                        latest = stamp;
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // 单独一条读不到不影响整体
+                }
+
+                if (depth < maxDepth && Directory.Exists(entry))
+                {
+                    Walk(entry, depth + 1);
+                }
+            }
+        }
+
+        try
+        {
+            Walk(root, 0);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return "unavailable";
+        }
+
+        return $"{count}:{latest}:{(truncated ? "t" : "f")}";
+    }
+
+    /// <summary>注册表签名：子键数量。用于没有写入时间可用时的保守判定。</summary>
+    public static string ForRegistryCount(int subKeyCount) => $"keys:{subKeyCount}";
+
+    /// <summary>环境变量签名（PATH 之类）：内容哈希，避免把整条 PATH 存进库。</summary>
+    public static string ForText(string text)
+    {
+        var hash = System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(text ?? string.Empty));
+        return "h:" + Convert.ToHexString(hash, 0, 8).ToLowerInvariant();
+    }
+}

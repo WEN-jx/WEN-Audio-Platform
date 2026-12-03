@@ -18,7 +18,7 @@ public enum ToolKind
     /// <summary>VST2 插件（.dll，兼容性受限，见 tool-catalog.md）。</summary>
     Vst2Plugin = 2,
 
-    /// <summary>音源 / 采样库（Kontakt、Kangaroo 等宿主可见的内容库）。</summary>
+    /// <summary>音源 / 采样库（带库描述文件，可被宿主识别为"库"）。</summary>
     SampleLibrary = 3,
 
     /// <summary>插件预设（.vstpreset / .fxp / .fxb 集合）。</summary>
@@ -35,6 +35,13 @@ public enum ToolKind
 
     /// <summary>自动化脚本（.ps1 / .py / .bat 等）。</summary>
     AutomationScript = 8,
+
+    /// <summary>
+    /// 素材目录：有成规模的音频内容，但没有库描述文件。
+    /// 与 <see cref="SampleLibrary"/> 的区别不是"好坏"，而是"能不能被宿主当库加载"：
+    /// 没有描述文件，宿主不认识它，只能当普通文件夹浏览。
+    /// </summary>
+    SampleDirectory = 9,
 
     /// <summary>无法归类但确实存在的对象。</summary>
     Unknown = 99,
@@ -136,6 +143,25 @@ public enum InvocationKind
     FileInterface = 7,
 }
 
+/// <summary>
+/// 自动化稳定性。下游据此决定"能不能进自动化流水线"。
+/// 只写实测过的结论，没测过一律 Unknown。
+/// </summary>
+public enum AutomationStability
+{
+    /// <summary>没测过。</summary>
+    Unknown = 0,
+
+    /// <summary>实测可重复（多次调用结果一致、有稳定输出）。</summary>
+    Stable = 1,
+
+    /// <summary>能调但不稳（超时、输出格式飘、需要交互）。</summary>
+    Unstable = 2,
+
+    /// <summary>确认没有可自动化入口（纯 GUI）。</summary>
+    Absent = 3,
+}
+
 /// <summary>工具位置：一个工具可以有多个安装位置（同版本重复安装、多盘副本）。</summary>
 public sealed record ToolLocation
 {
@@ -202,6 +228,27 @@ public sealed record ToolCapability
 
     /// <summary>已知限制：为什么现在还不能用、或者用起来有什么坑。</summary>
     public string? Limitation { get; init; }
+
+    /// <summary>能做什么（结构化短句，供 Agent 直接匹配任务，不用去解析自然语言）。</summary>
+    public IReadOnlyList<string> Supports { get; init; } = [];
+
+    /// <summary>明确**不能**做什么。这一栏比 Supports 更重要——避免下游想当然。</summary>
+    public IReadOnlyList<string> DoesNotSupport { get; init; } = [];
+
+    /// <summary>调用前是否需要用户明确同意（不可逆/有费用/会启动窗口的一律 true）。</summary>
+    public bool RequiresUserConfirmation { get; init; }
+
+    /// <summary>是否需要人在场操作（例如必须先手动打开软件、手动点确认）。</summary>
+    public bool RequiresHumanAction { get; init; }
+
+    /// <summary>是否会联网或产生费用。</summary>
+    public bool MayIncurCost { get; init; }
+
+    /// <summary>外部依赖（运行时、宿主、驱动）。缺了就跑不起来的东西。</summary>
+    public IReadOnlyList<string> ExternalDependencies { get; init; } = [];
+
+    /// <summary>自动化稳定性：只写实测结论。</summary>
+    public AutomationStability Stability { get; init; } = AutomationStability.Unknown;
 }
 
 /// <summary>
@@ -296,6 +343,15 @@ public sealed record DiscoveryRequest
     /// 以及验收测试要求"不依赖本机已装了什么"的可复现场景。
     /// </summary>
     public bool RootsOnly { get; init; }
+
+    /// <summary>
+    /// 增量扫描（默认 true）：目录自上次扫描后没有变化就跳过，直接复用库里的记录。
+    /// 设为 false 强制全量——排查"为什么没发现"时用。
+    /// </summary>
+    public bool Incremental { get; init; } = true;
+
+    /// <summary>额外指定的音源库根目录（一次性，不落库）。</summary>
+    public IReadOnlyList<string> LibraryRoots { get; init; } = [];
 }
 
 /// <summary>发现结果汇总（一次扫描的账）。</summary>
@@ -317,6 +373,18 @@ public sealed record DiscoverySummary
 
     /// <summary>本次扫描确认已消失的条目数（状态置 Missing，不物理删除）。</summary>
     public int Missing { get; init; }
+
+    /// <summary>身份没变、位置变了的条目数。</summary>
+    public int Moved { get; init; }
+
+    /// <summary>此前标为 Missing、本轮又出现的条目数（不算新增）。</summary>
+    public int Restored { get; init; }
+
+    /// <summary>本轮是否走了增量路径。</summary>
+    public bool Incremental { get; init; }
+
+    /// <summary>因目录签名未变化而跳过的扫描作用域（如 "vst3@C:\...\VST3"）。</summary>
+    public IReadOnlyList<string> SkippedScopes { get; init; } = [];
 
     /// <summary>按类型统计。</summary>
     public IReadOnlyDictionary<string, int> ByKind { get; init; } = new Dictionary<string, int>();
@@ -394,4 +462,176 @@ public sealed record ToolCatalogDocument
 
     /// <summary>本次导出已知的缺口说明（不掩盖未验证项）。</summary>
     public IReadOnlyList<string> Caveats { get; init; } = [];
+}
+
+// ---------------- 音源库根目录 ----------------
+
+/// <summary>
+/// 音源库根目录。用户加的、或自动探测出来的。
+/// 一个根下面是若干库（或素材目录）；Platform 只认库，不索引里面的每一条声音。
+/// </summary>
+public sealed record LibraryRoot
+{
+    /// <summary>规范化绝对路径。</summary>
+    public required string Path { get; init; }
+
+    public string? Label { get; init; }
+
+    /// <summary>来源：user（用户添加）/ auto（自动探测）。</summary>
+    public required string Source { get; init; }
+
+    public DateTimeOffset AddedAt { get; init; } = DateTimeOffset.UtcNow;
+
+    /// <summary>最近一次扫描时是否可访问（外接盘没插时为 false，不删记录）。</summary>
+    public bool IsAvailable { get; init; } = true;
+
+    /// <summary>最近一次扫描发现的库/素材目录数量。</summary>
+    public int DiscoveredCount { get; init; }
+}
+
+// ---------------- 扫描历史 ----------------
+
+/// <summary>一次扫描里发生了什么变化。</summary>
+public enum ScanChangeKind
+{
+    /// <summary>发现新工具。</summary>
+    Added = 0,
+
+    /// <summary>已知工具的版本/厂商/能力发生变化。</summary>
+    Updated = 1,
+
+    /// <summary>工具还在，但位置变了。</summary>
+    Moved = 2,
+
+    /// <summary>此前见过，本轮所有位置都不在。</summary>
+    Missing = 3,
+
+    /// <summary>此前标为 Missing，本轮又出现了。</summary>
+    Restored = 4,
+}
+
+/// <summary>单条变化记录。</summary>
+public sealed record ScanChange
+{
+    public required string RunId { get; init; }
+
+    public required string ToolId { get; init; }
+
+    public required string ToolName { get; init; }
+
+    public required ScanChangeKind Kind { get; init; }
+
+    public required DateTimeOffset At { get; init; }
+
+    /// <summary>变化细节（旧版本→新版本、旧路径→新路径）。</summary>
+    public string? Detail { get; init; }
+}
+
+/// <summary>一次扫描的概要（用于"最近几次扫描发生了什么"）。</summary>
+public sealed record ScanRunInfo
+{
+    public required string RunId { get; init; }
+
+    public required DateTimeOffset StartedAt { get; init; }
+
+    public required DateTimeOffset CompletedAt { get; init; }
+
+    public int TotalFound { get; init; }
+
+    public int Added { get; init; }
+
+    public int Updated { get; init; }
+
+    public int Unchanged { get; init; }
+
+    public int Missing { get; init; }
+
+    public int Moved { get; init; }
+
+    public bool Incremental { get; init; }
+
+    /// <summary>因目录未变化而跳过的扫描作用域（scanner@root）。</summary>
+    public IReadOnlyList<string> SkippedScopes { get; init; } = [];
+
+    public long ElapsedMilliseconds { get; init; }
+
+    public IReadOnlyList<ScanChange> Changes { get; init; } = [];
+}
+
+// ---------------- 插件探测上报（Audio Bus 协作） ----------------
+
+/// <summary>插件加载结果。</summary>
+public enum PluginLoadOutcome
+{
+    /// <summary>没试过。</summary>
+    NotAttempted = 0,
+
+    /// <summary>宿主成功实例化。</summary>
+    Loaded = 1,
+
+    /// <summary>宿主拒绝或加载失败。</summary>
+    Failed = 2,
+
+    /// <summary>加载时把宿主带崩了（这一类必须记住，别再试）。</summary>
+    CrashedHost = 3,
+}
+
+/// <summary>
+/// 插件探测结果上报。
+///
+/// 为什么由 Audio Bus 报、而不是 Platform 自己测：
+/// Audio Bus 已经有隔离的插件子进程（插件崩了只死子进程）。
+/// Platform 若在自己进程里 LoadLibrary + GetPluginFactory，一个坏插件就能把 Host 带走，
+/// 而且 Platform 不该承载实时音频线程。所以：谁有能力安全测，谁来测，Platform 只记账。
+/// </summary>
+public sealed record PluginProbeReport
+{
+    /// <summary>上报方应用 ID，如 "wen.audio-bus"。</summary>
+    public required string ReportedBy { get; init; }
+
+    /// <summary>对应说明书里的 toolId（优先）；没有则用 Cid 匹配。</summary>
+    public string? ToolId { get; init; }
+
+    /// <summary>VST3 类 ID（没有 toolId 时用它匹配）。</summary>
+    public string? Cid { get; init; }
+
+    /// <summary>插件名（仅用于日志与人工核对）。</summary>
+    public string? Name { get; init; }
+
+    public required PluginLoadOutcome Load { get; init; }
+
+    /// <summary>参数是否可枚举；null = 未测。</summary>
+    public bool? ParametersReadable { get; init; }
+
+    /// <summary>参数是否可写回；null = 未测。</summary>
+    public bool? ParametersWritable { get; init; }
+
+    /// <summary>是否能接收音频并输出处理结果；null = 未测。</summary>
+    public bool? AudioProcessed { get; init; }
+
+    /// <summary>是否能被自动化驱动（参数化控制并确认结果）；null = 未测。</summary>
+    public bool? AutomationVerified { get; init; }
+
+    /// <summary>实测备注（崩溃原因、失败码、耗时）。</summary>
+    public string? Notes { get; init; }
+
+    /// <summary>上报时间。</summary>
+    public DateTimeOffset ReportedAt { get; init; } = DateTimeOffset.UtcNow;
+}
+
+/// <summary>一次探测上报的处理结果。</summary>
+public sealed record PluginProbeApplyResult
+{
+    public required bool Matched { get; init; }
+
+    public string? ToolId { get; init; }
+
+    public VerificationLevel PreviousLevel { get; init; }
+
+    public VerificationLevel Level { get; init; }
+
+    /// <summary>被提升的能力 ID 列表。</summary>
+    public IReadOnlyList<string> RaisedCapabilities { get; init; } = [];
+
+    public required string Note { get; init; }
 }

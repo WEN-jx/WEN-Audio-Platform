@@ -11,19 +11,19 @@ namespace WEN.Audio.Contracts;
 public static class ProtocolVersions
 {
     /// <summary>当前 Host 协议版本。</summary>
-    public const string Current = "1.3";
+    public const string Current = "1.4";
 
     /// <summary>Host 仍接受的最低客户端协议版本。</summary>
     public const string MinClient = "1.0";
 
     /// <summary>契约包版本。</summary>
-    public const string Contract = "1.3";
+    public const string Contract = "1.4";
 
     /// <summary>
     /// Host 实现版本。与协议版本同号推进，但语义不同：
     /// 协议版本决定线格式兼容，实现版本只用于排障与日志核对。
     /// </summary>
-    public const string Host = "1.3.0";
+    public const string Host = "1.4.0";
 }
 
 /// <summary>协议特性名（GetPlatformInfo.ProtocolFeatures），用于客户端能力探测。</summary>
@@ -51,6 +51,15 @@ public static class ProtocolFeatures
     /// <summary>可单独触发的能力验证（VerifyTools）与验证等级（v1.3）。</summary>
     public const string ToolVerification = "tool-verification";
 
+    /// <summary>增量扫描与扫描历史（GetScanHistory）（v1.4）。</summary>
+    public const string IncrementalScan = "incremental-scan";
+
+    /// <summary>音源库根目录管理（List/Add/RemoveLibraryRoot）（v1.4）。</summary>
+    public const string LibraryRoots = "library-roots";
+
+    /// <summary>插件探测结果上报（ReportPluginProbe）——由具备宿主能力的产品上报（v1.4）。</summary>
+    public const string PluginProbe = "plugin-probe";
+
     public static readonly IReadOnlyList<string> All =
     [
         ApplicationDomains,
@@ -64,6 +73,9 @@ public static class ProtocolFeatures
         CapabilityCatalog,
         PluginDiscovery,
         ToolVerification,
+        IncrementalScan,
+        LibraryRoots,
+        PluginProbe,
     ];
 }
 
@@ -122,6 +134,9 @@ public static class CapabilityNames
 
     /// <summary>触发能力验证（可能启动被验证的程序）。</summary>
     public const string CapabilityVerify = "platform.capability.verify";
+
+    /// <summary>管理扫描配置（增删音源库根目录）。</summary>
+    public const string CapabilityConfigure = "platform.capability.configure";
 }
 
 /// <summary>

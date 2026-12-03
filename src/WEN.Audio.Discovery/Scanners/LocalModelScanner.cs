@@ -16,13 +16,19 @@ namespace WEN.Audio.Discovery;
 /// 边界：只登记"模型文件在不在、多大"，不验证模型能否被加载或推理。
 /// 那需要对应运行时（ollama serve / llama.cpp），本平台不代跑。
 /// </summary>
-public sealed class LocalModelScanner : IToolScanner
+public sealed class LocalModelScanner : IToolScanner, IIncrementalScanner
 {
     private const int MaxDepth = 4;
 
     public IReadOnlyList<ToolKind> Kinds => [ToolKind.LocalModel];
 
     public string Name => "local-model";
+
+    public IEnumerable<(string Scope, string Signature)> GetScopes(ScanContext context) =>
+        context.Options.ModelRoots
+            .Concat(context.Options.ExtraRoots)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(root => ($"model@{root.ToLowerInvariant()}", ScanSignature.ForTree(root, maxDepth: 3)));
 
     public Task<ScanOutcome> ScanAsync(ScanContext context)
     {

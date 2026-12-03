@@ -45,6 +45,8 @@ public static class Program
             "scan" => await ScanAsync(catalog, database, options),
             "list" => await ListAsync(catalog, options),
             "verify" => await VerifyAsync(catalog, options),
+            "history" => await HistoryAsync(catalog, options),
+            "library" => await LibraryAsync(catalog, options),
             "diag" => Diag(),
             _ => Unknown(command),
         };
@@ -135,18 +137,30 @@ public static class Program
             AllowProcessProbe = options.ContainsKey("probe"),
             ExtraRoots = options.TryGetValue("root", out var root) && root is not null ? [root] : [],
             RootsOnly = options.ContainsKey("root"),
+            Incremental = !options.ContainsKey("full"),
         };
 
         Console.WriteLine($"[scan] data={database.Options.DataDirectory}");
         Console.WriteLine($"[scan] kinds={(kinds.Count == 0 ? "all" : string.Join(",", kinds))} " +
-                          $"deep={request.Deep} probe={request.AllowProcessProbe} rootsOnly={request.RootsOnly}");
+                          $"deep={request.Deep} probe={request.AllowProcessProbe} " +
+                          $"rootsOnly={request.RootsOnly} incremental={request.Incremental}");
 
         var summary = await catalog.DiscoverAsync(request);
 
         Console.WriteLine();
         Console.WriteLine($"run:      {summary.RunId}");
         Console.WriteLine($"found:    {summary.TotalFound}");
-        Console.WriteLine($"added:    {summary.Added}   updated: {summary.Updated}   unchanged: {summary.Unchanged}   missing: {summary.Missing}");
+        Console.WriteLine($"added:    {summary.Added}   updated: {summary.Updated}   unchanged: {summary.Unchanged}   " +
+                          $"missing: {summary.Missing}   moved: {summary.Moved}   restored: {summary.Restored}");
+
+        if (summary.SkippedScopes.Count > 0)
+        {
+            Console.WriteLine($"skipped:  {summary.SkippedScopes.Count} unchanged scope(s)");
+            foreach (var scope in summary.SkippedScopes.Take(8))
+            {
+                Console.WriteLine($"  - {scope}");
+            }
+        }
         Console.WriteLine($"elapsed:  {summary.ElapsedMilliseconds} ms");
 
         if (summary.ByKind.Count > 0)
@@ -274,6 +288,82 @@ public static class Program
         return options;
     }
 
+    private static async Task<int> HistoryAsync(CapabilityCatalog catalog, Dictionary<string, string?> options)
+    {
+        var limit = options.TryGetValue("limit", out var text) && int.TryParse(text, out var parsed) ? parsed : 8;
+        var runId = options.GetValueOrDefault("run");
+        var runs = await catalog.GetScanHistoryAsync(limit, runId);
+
+        if (runs.Count == 0)
+        {
+            Console.WriteLine("no scan history");
+            return 0;
+        }
+
+        foreach (var run in runs)
+        {
+            Console.WriteLine($"{run.RunId}  {run.CompletedAt:yyyy-MM-dd HH:mm:ss}  {run.ElapsedMilliseconds} ms" +
+                              $"  incremental={run.Incremental}");
+            Console.WriteLine($"  found={run.TotalFound} added={run.Added} updated={run.Updated} " +
+                              $"moved={run.Moved} missing={run.Missing} unchanged={run.Unchanged}");
+
+            if (run.SkippedScopes.Count > 0)
+            {
+                Console.WriteLine($"  skipped {run.SkippedScopes.Count} scope(s)");
+            }
+
+            foreach (var change in run.Changes.Take(20))
+            {
+                Console.WriteLine($"   · {change.Kind,-8} {change.ToolName} — {change.Detail}");
+            }
+
+            if (run.Changes.Count > 20)
+            {
+                Console.WriteLine($"   ... {run.Changes.Count - 20} more change(s)");
+            }
+        }
+
+        return 0;
+    }
+
+    private static async Task<int> LibraryAsync(CapabilityCatalog catalog, Dictionary<string, string?> options)
+    {
+        if (options.TryGetValue("add", out var addPath) && addPath is not null)
+        {
+            var label = options.GetValueOrDefault("label");
+            var added = await catalog.AddLibraryRootAsync(addPath, label);
+            Console.WriteLine($"added: {added.Path} (label={added.Label ?? "-"})");
+        }
+        else if (options.TryGetValue("remove", out var removePath) && removePath is not null)
+        {
+            var removed = await catalog.RemoveLibraryRootAsync(removePath);
+            Console.WriteLine(removed ? $"removed: {removePath}" : $"not found: {removePath}");
+        }
+
+        var roots = await catalog.ListLibraryRootsAsync();
+        Console.WriteLine($"library roots: {roots.Count}");
+        foreach (var root in roots)
+        {
+            Console.WriteLine($"  {root.Path}  source={root.Source} available={root.IsAvailable}");
+        }
+
+        // 探测候选（只列，不写库）：告诉用户"还有哪些目录看起来像音源库"
+        var candidates = CapabilityCatalog.ProbeLibraryCandidates();
+        var known = roots.Select(r => r.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var unknown = candidates.Where(c => !known.Contains(c)).ToList();
+
+        if (unknown.Count > 0)
+        {
+            Console.WriteLine($"candidate(s) not yet registered ({unknown.Count}):");
+            foreach (var candidate in unknown.Take(10))
+            {
+                Console.WriteLine($"  ? {candidate}");
+            }
+        }
+
+        return 0;
+    }
+
     private static int Unknown(string command)
     {
         Console.Error.WriteLine($"unknown command '{command}'");
@@ -290,10 +380,14 @@ public static class Program
           scan    [--deep] [--probe] [--data <dir>] [--json <file>] [--root <dir>] [--kind <kind>]
           list    [--data <dir>] [--kind <kind>] [--text <text>]
           verify  [--data <dir>] [--probe] [--id <toolId>]
+          history [--data <dir>] [--limit <n>] [--run <runId>]
+          library [--data <dir>] [--add <dir>] [--label <text>] [--remove <dir>]
+          diag
 
         --deep    深度扫描（含预设/音源库，慢）
         --probe   允许执行 `<tool> --version` 探测（会启动本机程序，默认关闭）
         --root    只扫指定目录（不读注册表、不扫标准安装位置）
-        --kind    application | vst3plugin | vst2plugin | samplelibrary | preset | localmodel | clitool | sdk
+        --kind    application | vst3plugin | vst2plugin | samplelibrary | sampledirectory | preset | localmodel | clitool | sdk
+        --full    关闭增量（强制全量重扫）
         """;
 }

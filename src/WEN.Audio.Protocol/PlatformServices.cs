@@ -841,6 +841,32 @@ public sealed class PlatformServices
     public Task<ToolCatalogDocument> GetToolCatalogAsync(ToolQuery query, CancellationToken ct = default) =>
         Capabilities.ExportAsync(query, ct);
 
+    public Task<IReadOnlyList<ScanRunInfo>> GetScanHistoryAsync(
+        int limit, string? runId, CancellationToken ct = default) =>
+        Capabilities.GetScanHistoryAsync(limit, runId, ct);
+
+    public Task<IReadOnlyList<LibraryRoot>> ListLibraryRootsAsync(CancellationToken ct = default) =>
+        Capabilities.ListLibraryRootsAsync(ct);
+
+    public Task<LibraryRoot> AddLibraryRootAsync(string path, string? label, CancellationToken ct = default) =>
+        Capabilities.AddLibraryRootAsync(path, label, ct);
+
+    public async Task<object> RemoveLibraryRootAsync(string path, CancellationToken ct = default)
+    {
+        var removed = await Capabilities.RemoveLibraryRootAsync(path, ct);
+        if (!removed)
+        {
+            throw new PlatformException(ErrorCodes.LibraryRootNotFound,
+                $"Library root '{path}' is not registered.");
+        }
+
+        return new { removed = true, path };
+    }
+
+    public Task<PluginProbeApplyResult> ReportPluginProbeAsync(
+        PluginProbeReport report, CancellationToken ct = default) =>
+        Capabilities.ApplyPluginProbeAsync(report, ct);
+
     private static List<string> AllMethods() =>    [
         Methods.Ping, Methods.RegisterApplication, Methods.GetPlatformInfo, Methods.CheckCompatibility,
         Methods.GetApplicationCapabilities, Methods.ListApplications, Methods.PublishDomainEvent,
@@ -853,5 +879,7 @@ public sealed class PlatformServices
         Methods.BindAssetFile, Methods.MoveAssetFile, Methods.ListAssetFiles,
         Methods.GetAssetFileByPath, Methods.GetDeliveryFailures,
         Methods.DiscoverTools, Methods.ListTools, Methods.GetTool, Methods.VerifyTools, Methods.GetToolCatalog,
+        Methods.GetScanHistory, Methods.ListLibraryRoots, Methods.AddLibraryRoot, Methods.RemoveLibraryRoot,
+        Methods.ReportPluginProbe,
     ];
 }

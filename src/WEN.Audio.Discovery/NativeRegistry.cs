@@ -247,6 +247,63 @@ public static class NativeRegistry
         return true;
     }
 
+    /// <summary>
+    /// 某个键下所有子键的最新写入时间（FILETIME ticks），以及子键数量。
+    ///
+    /// 用途：注册表没有"目录大小"，但每个键有自己的 LastWriteTime。
+    /// 装软件、卸软件、升级版本都会改写对应子键，所以"子键数 + 最新写入时间"
+    /// 是一个既便宜又不会漏掉就地升级的信号——比只数子键数强得多。
+    /// </summary>
+    public static (int SubKeyCount, long MaxWriteTicks) SubKeyActivity(
+        RegistryHiveKind hive, string subKey, RegistryViewKind view = RegistryViewKind.Default)
+    {
+        var handle = Open(hive, subKey, view);
+        if (handle == IntPtr.Zero)
+        {
+            return (0, 0);
+        }
+
+        var count = 0;
+        long latest = 0;
+        var timeBuffer = Marshal.AllocHGlobal(8);
+
+        try
+        {
+            var name = new StringBuilder(512);
+            for (uint index = 0; ; index++)
+            {
+                var length = (uint)name.Capacity;
+                var result = RegEnumKeyExW(
+                    handle, index, name, ref length, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, timeBuffer);
+
+                if (result == ErrorNoMoreItems || result != ErrorSuccess)
+                {
+                    break;
+                }
+
+                count++;
+                var stamp = Marshal.ReadInt64(timeBuffer);
+                if (stamp > latest)
+                {
+                    latest = stamp;
+                }
+
+                name.Clear();
+                if (count > 8192)
+                {
+                    break;
+                }
+            }
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(timeBuffer);
+            RegCloseKey(handle);
+        }
+
+        return (count, latest);
+    }
+
     /// <summary>把 Win32 错误码转成人类可读文本（诊断用）。</summary>
     public static string Describe(int errorCode) => new Win32Exception(errorCode).Message;
 }

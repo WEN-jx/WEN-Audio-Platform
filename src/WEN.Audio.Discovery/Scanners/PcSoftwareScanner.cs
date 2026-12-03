@@ -11,13 +11,38 @@ namespace WEN.Audio.Discovery;
 /// 因此显式排除：SystemComponent=1、补丁（ParentKeyName）、KB 补丁、
 /// Update for / Security Update 条目、空的 DisplayName。
 /// </summary>
-public sealed class PcSoftwareScanner : IToolScanner
+public sealed class PcSoftwareScanner : IToolScanner, IIncrementalScanner
 {
     private const string UninstallKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
 
     public IReadOnlyList<ToolKind> Kinds => [ToolKind.Application];
 
     public string Name => "pc-software";
+
+    public IEnumerable<(string Scope, string Signature)> GetScopes(ScanContext context)
+    {
+        // 子键数 + 最新写入时间：装/卸改数量，**就地升级改写入时间**。
+        // 只数数量会把"版本升级"漏掉——那正是要发现的变化。
+        var total = 0;
+        long latest = 0;
+
+        foreach (var (hive, view) in new[]
+                 {
+                     (RegistryHiveKind.LocalMachine, RegistryViewKind.Registry64),
+                     (RegistryHiveKind.LocalMachine, RegistryViewKind.Registry32),
+                     (RegistryHiveKind.CurrentUser, RegistryViewKind.Registry64),
+                 })
+        {
+            var (count, ticks) = NativeRegistry.SubKeyActivity(hive, UninstallKey, view);
+            total += count;
+            if (ticks > latest)
+            {
+                latest = ticks;
+            }
+        }
+
+        yield return ("pc-software@uninstall", $"keys:{total}:{latest}");
+    }
 
     public Task<ScanOutcome> ScanAsync(ScanContext context)
     {
@@ -88,6 +113,9 @@ public sealed class PcSoftwareScanner : IToolScanner
                     Invocation = InvocationKind.FileInterface,
                     Level = VerificationLevel.Identified,
                     Risk = RiskLevel.ReadOnly,
+                    Supports = ["读取安装路径", "读取版本与厂商"],
+                    DoesNotSupport = ["读取软件内部状态"],
+                    Stability = AutomationStability.Stable,
                 },
             };
 
@@ -106,6 +134,37 @@ public sealed class PcSoftwareScanner : IToolScanner
                     Level = VerificationLevel.Identified,
                     Risk = RiskLevel.Normal,
                     Limitation = "仅确认可执行文件存在，未验证软件是否接受命令行参数。",
+                    Supports = ["启动软件"],
+                    DoesNotSupport = ["确认启动后是否阻塞", "确认是否需要登录/授权"],
+                    RequiresUserConfirmation = true,
+                    RequiresHumanAction = !(facts?.IsConsoleApp ?? false),
+                    ExternalDependencies = ["desktop-session"],
+                    Stability = AutomationStability.Unknown,
+                });
+
+                // GUI 软件的"能不能自动化"必须单独说清楚：不能因为"能启动"就说"能控制"。
+                var signals = DetectAutomationSignals(installLocation, executable, facts?.IsConsoleApp ?? false);
+                capabilities.Add(new ToolCapability
+                {
+                    CapabilityId = "gui-automation",
+                    Name = "界面自动化",
+                    Description = signals.Count > 0
+                        ? "探测到可能的自动化入口，但尚未实测。"
+                        : "未探测到任何自动化入口。",
+                    Category = "automation",
+                    Outputs = ["ui-state"],
+                    Invocation = signals.Contains("com-type-library") ? InvocationKind.Library : InvocationKind.GuiAutomation,
+                    Level = VerificationLevel.Discovered,
+                    Risk = RiskLevel.Reversible,
+                    Supports = signals.Count > 0 ? ["可能可通过脚本/COM/界面自动化驱动（未实测）"] : [],
+                    DoesNotSupport = ["无人值守的界面自动化（未实测）"],
+                    RequiresUserConfirmation = true,
+                    RequiresHumanAction = !signals.Contains("com-type-library"),
+                    ExternalDependencies = ["desktop-session"],
+                    Stability = signals.Count > 0 ? AutomationStability.Unknown : AutomationStability.Absent,
+                    Limitation = signals.Count > 0
+                        ? $"仅有弱信号：{string.Join("、", signals)}；未做实测，不要当成可自动化。"
+                        : "扫描期间不启动软件，因此无法确认是否存在 UI 自动化接口。",
                 });
             }
 
@@ -123,6 +182,12 @@ public sealed class PcSoftwareScanner : IToolScanner
                     Level = VerificationLevel.Identified,
                     Risk = RiskLevel.Irreversible,
                     Limitation = "会移除软件与其配置，不可撤销；Agent 不得在未经用户确认时调用。",
+                    Supports = ["卸载该软件"],
+                    DoesNotSupport = ["撤销卸载"],
+                    RequiresUserConfirmation = true,
+                    RequiresHumanAction = true,
+                    MayIncurCost = true,
+                    Stability = AutomationStability.Absent,
                 });
             }
 
@@ -241,6 +306,54 @@ public sealed class PcSoftwareScanner : IToolScanner
 
             target[toolId] = record;
         }
+    }
+
+    /// <summary>
+    /// 自动化的"弱信号"探测。**不启动任何程序**，只看静态线索：
+    /// 控制台子系统、安装目录里的 COM 类型库、App Paths 注册。
+    ///
+    /// 有信号 ≠ 能自动化。所以这里只产出"可能"，等级一律停在 Discovered，
+    /// 并在 Limitation 里写明"未实测"。要真正确认必须实际驱动一次。
+    /// </summary>
+    internal static IReadOnlyList<string> DetectAutomationSignals(
+        string? installLocation, string? executable, bool isConsoleApp)
+    {
+        var signals = new List<string>();
+
+        if (isConsoleApp)
+        {
+            signals.Add("console-subsystem");
+        }
+
+        if (!string.IsNullOrWhiteSpace(installLocation))
+        {
+            try
+            {
+                if (Directory.Exists(installLocation) &&
+                    Directory.EnumerateFiles(installLocation, "*.tlb", SearchOption.TopDirectoryOnly).Any())
+                {
+                    signals.Add("com-type-library");
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // 目录读不了就不算信号
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(executable))
+        {
+            var fileName = Path.GetFileName(executable);
+            if (NativeRegistry.KeyExists(
+                    RegistryHiveKind.LocalMachine,
+                    $@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{fileName}",
+                    RegistryViewKind.Registry64))
+            {
+                signals.Add("app-paths-registered");
+            }
+        }
+
+        return signals;
     }
 
     private static IReadOnlyList<string> BuildLimitations(string? executable, bool looksLikeLeftover)

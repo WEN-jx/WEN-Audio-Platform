@@ -14,11 +14,18 @@ namespace WEN.Audio.Discovery;
 /// 才会用 3 秒超时跑一次 `--version`，并按结果把等级提到"可调用"。
 /// 这是"能启动"与"能参数化调用"的区别，不能混为一谈。
 /// </summary>
-public sealed class CliToolScanner : IToolScanner
+public sealed class CliToolScanner : IToolScanner, IIncrementalScanner
 {
     public IReadOnlyList<ToolKind> Kinds => [ToolKind.CliTool];
 
     public string Name => "cli";
+
+    public IEnumerable<(string Scope, string Signature)> GetScopes(ScanContext context)
+    {
+        // PATH 变化才需要重扫；PATH 不变时目录内容再变也进不了 PATH，与本扫描器无关。
+        var path = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+        yield return ("cli@path", ScanSignature.ForText(path + "|" + string.Join(';', context.Options.ExtraRoots)));
+    }
 
     public Task<ScanOutcome> ScanAsync(ScanContext context)
     {
@@ -128,11 +135,17 @@ public sealed class CliToolScanner : IToolScanner
         var vendor = FirstNonEmpty(facts.CompanyName);
 
         // GUI 程序不探测：它可能无视 --version 直接弹窗，把用户屏幕当实验场。
-        var (level, note) = context.AllowProcessProbe && facts.IsConsoleApp
+        var probe = context.AllowProcessProbe && facts.IsConsoleApp
             ? CliProbe.Probe(exe)
-            : context.AllowProcessProbe
-                ? (VerificationLevel.Identified, "GUI 程序，跳过命令行探测（避免误启动窗口）。")
-                : (VerificationLevel.Identified, "仅读取文件版本资源，未执行探测（AllowProcessProbe=false）。");
+            : null;
+
+        var level = probe?.Level ?? VerificationLevel.Identified;
+        var note = probe?.Note ?? (context.AllowProcessProbe
+            ? "GUI 程序，跳过命令行探测（避免误启动窗口）。"
+            : "仅读取文件版本资源，未执行探测（AllowProcessProbe=false）。");
+
+        var stability = probe?.Stability
+                        ?? (facts.IsConsoleApp ? AutomationStability.Unknown : AutomationStability.Absent);
 
         var capabilities = new List<ToolCapability>
         {
@@ -152,6 +165,14 @@ public sealed class CliToolScanner : IToolScanner
                 Level = level,
                 Risk = RiskLevel.Normal,
                 Limitation = "参数语义与副作用未逐项验证，调用前应确认该工具的具体用法。",
+                Supports = probe?.AcceptsVersion == true
+                    ? ["以命令行参数运行", "查询版本"]
+                    : ["以命令行方式运行"],
+                DoesNotSupport = probe?.AcceptsHelp == false
+                    ? ["未确认提供 --help 用法说明"]
+                    : [],
+                ExternalDependencies = ["console"],
+                Stability = stability,
             },
         };
 
@@ -183,15 +204,19 @@ public sealed class CliToolScanner : IToolScanner
             Level = level,
             Risk = RiskLevel.Normal,
             Limitations = facts.IsValidPe ? [] : ["文件不是有效 PE，可能已损坏或只是占位。"],
-            Tags = ["cli"],
             FirstSeenAt = DateTimeOffset.UtcNow,
             LastSeenAt = DateTimeOffset.UtcNow,
             LastVerifiedAt = level >= VerificationLevel.Invocable ? DateTimeOffset.UtcNow : null,
             LastVerificationNote = note,
+            Tags = probe?.AcceptsVersion == true ? ["cli", "scriptable"] : ["cli"],
             Evidence = new JsonObject
             {
                 ["binaryArchitecture"] = facts.Machine,
                 ["probe"] = context.AllowProcessProbe,
+                ["probeVersion"] = probe?.VersionText,
+                ["probeHelp"] = probe?.HelpSummary,
+                ["acceptsVersionFlag"] = probe?.AcceptsVersion,
+                ["acceptsHelpFlag"] = probe?.AcceptsHelp,
             },
         };
     }

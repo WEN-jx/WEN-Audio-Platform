@@ -6,7 +6,7 @@ namespace WEN.Audio.Storage;
 /// <summary>Schema DDL（v1）。v3 起新增的表见 <see cref="AssetFileMapTables"/>。</summary>
 public static class SchemaStatements
 {
-    public const int CurrentSchemaVersion = 4;
+    public const int CurrentSchemaVersion = 5;
 
     public static readonly string[] InitialTables =
     [
@@ -296,6 +296,73 @@ public static class SchemaStatements
             errors       TEXT NULL,
             document     TEXT NOT NULL
         );
+        """,
+    ];
+
+    /// <summary>
+    /// v5（ADR-016）：增量扫描、扫描历史、音源库根目录、插件探测上报。
+    ///
+    /// 分表而不是塞进 tools：这些数据的生命周期完全不同——
+    /// scan_state 每轮覆盖、discovery_changes 只增、library_roots 是用户配置、
+    /// plugin_probe_reports 是外部产品上报的原始证据（保留原样，便于追责与重放）。
+    /// </summary>
+    public static readonly string[] IncrementalScanTables =
+    [
+        """
+        CREATE TABLE IF NOT EXISTS library_roots (
+            path             TEXT PRIMARY KEY COLLATE NOCASE,
+            label            TEXT NULL,
+            source           TEXT NOT NULL,
+            added_at         TEXT NOT NULL,
+            is_available     INTEGER NOT NULL,
+            discovered_count INTEGER NOT NULL
+        );
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS scan_state (
+            scope           TEXT PRIMARY KEY,
+            signature       TEXT NOT NULL,
+            last_scanned_at TEXT NOT NULL,
+            record_count    INTEGER NOT NULL
+        );
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS discovery_changes (
+            change_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_id    TEXT    NOT NULL,
+            tool_id   TEXT    NOT NULL,
+            tool_name TEXT    NOT NULL,
+            kind      INTEGER NOT NULL,
+            changed_at TEXT   NOT NULL,
+            detail    TEXT    NULL
+        );
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS ix_changes_run ON discovery_changes(run_id);
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS ix_changes_tool ON discovery_changes(tool_id);
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS plugin_probe_reports (
+            report_id        INTEGER PRIMARY KEY AUTOINCREMENT,
+            tool_id          TEXT    NULL,
+            cid              TEXT    NULL,
+            reported_by      TEXT    NOT NULL,
+            load_outcome     INTEGER NOT NULL,
+            parameters_read  INTEGER NULL,
+            parameters_write INTEGER NULL,
+            audio_processed  INTEGER NULL,
+            automation       INTEGER NULL,
+            notes            TEXT    NULL,
+            reported_at      TEXT    NOT NULL
+        );
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS ix_probe_tool ON plugin_probe_reports(tool_id);
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS ix_probe_cid ON plugin_probe_reports(cid);
         """,
     ];
 }

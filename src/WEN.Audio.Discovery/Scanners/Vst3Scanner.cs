@@ -16,13 +16,18 @@ namespace WEN.Audio.Discovery;
 /// **重要**：本扫描器不加载插件。VST3 的"能加载/能读参数/能处理音频"必须由真实宿主进程完成，
 /// 这里一律标为未验证，并在 Limitations 里写清楚缺什么。
 /// </summary>
-public sealed class Vst3Scanner : IToolScanner
+public sealed class Vst3Scanner : IToolScanner, IIncrementalScanner
 {
     private const string ModuleInfoRelative = @"Contents\moduleinfo.json";
 
     public IReadOnlyList<ToolKind> Kinds => [ToolKind.Vst3Plugin];
 
     public string Name => "vst3";
+
+    public IEnumerable<(string Scope, string Signature)> GetScopes(ScanContext context) =>
+        Roots(context)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(root => ($"vst3@{root.ToLowerInvariant()}", ScanSignature.ForTree(root, maxDepth: 3)));
 
     public Task<ScanOutcome> ScanAsync(ScanContext context)
     {
@@ -240,6 +245,9 @@ public sealed class Vst3Scanner : IToolScanner
                     Invocation = InvocationKind.FileInterface,
                     Level = VerificationLevel.Verified,
                     Risk = RiskLevel.ReadOnly,
+                    Supports = ["确认插件已安装", "读取安装路径与版本"],
+                    DoesNotSupport = ["确认插件能否被加载"],
+                    Stability = AutomationStability.Stable,
                 },
                 new()
                 {
@@ -252,6 +260,11 @@ public sealed class Vst3Scanner : IToolScanner
                     Level = VerificationLevel.Discovered,
                     Risk = RiskLevel.Normal,
                     Limitation = "未做加载验证：需要原生 VST3 宿主进程，本版本 Platform 不承载音频引擎。",
+                    Supports = ["在支持 VST3 的宿主中实例化"],
+                    DoesNotSupport = ["在 Platform 进程内加载（会把 Host 暴露在插件崩溃风险下）"],
+                    ExternalDependencies = ["vst3-host"],
+                    RequiresUserConfirmation = false,
+                    Stability = AutomationStability.Unknown,
                 },
                 new()
                 {
@@ -264,6 +277,10 @@ public sealed class Vst3Scanner : IToolScanner
                     Level = VerificationLevel.Discovered,
                     Risk = RiskLevel.ReadOnly,
                     Limitation = "需在宿主内实例化后才有参数表；未验证。",
+                    Supports = ["枚举插件参数", "读取当前参数值"],
+                    DoesNotSupport = ["写入参数（未验证）"],
+                    ExternalDependencies = ["vst3-host"],
+                    Stability = AutomationStability.Unknown,
                 },
                 new()
                 {
@@ -277,6 +294,11 @@ public sealed class Vst3Scanner : IToolScanner
                     Level = VerificationLevel.Discovered,
                     Risk = RiskLevel.Normal,
                     Limitation = "未验证：需要宿主提供音频缓冲与实时线程。",
+                    Supports = ["处理音频缓冲并输出结果"],
+                    DoesNotSupport = ["离线批量渲染（需宿主提供离线模式）"],
+                    ExternalDependencies = ["vst3-host", "realtime-audio-thread"],
+                    RequiresUserConfirmation = false,
+                    Stability = AutomationStability.Unknown,
                 },
             };
 
