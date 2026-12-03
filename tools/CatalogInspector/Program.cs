@@ -24,7 +24,9 @@ public static class Program
         // 输出含中文，且常被重定向到文件：统一 UTF-8，避免控制台代码页把书名号/破折号变成乱码。
         Console.OutputEncoding = Encoding.UTF8;
 
-        if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
+        // --help / -h 出现在任何位置都只打用法：
+        // 之前写成只看第一个参数，导致 `scan --help` 真的跑了一轮扫描并写盘。
+        if (args.Length == 0 || args.Any(a => a is "-h" or "--help" or "help"))
         {
             Console.WriteLine(Usage);
             return args.Length == 0 ? 1 : 0;
