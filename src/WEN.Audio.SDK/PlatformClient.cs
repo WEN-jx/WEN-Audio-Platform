@@ -249,6 +249,23 @@ public sealed class PlatformClient : IAsyncDisposable
         await CallAsync<AssetFileLookup>(Methods.GetAssetFileByPath, TokenParams(new { path }), ct)
         ?? new AssetFileLookup();
 
+    // ---------------- WEN 音频生态（v1.4） ----------------
+
+    /// <summary>取得生态只读快照（自有产品 + 双流关系 + 外部工具汇总）。</summary>
+    public async Task<EcosystemSnapshot> GetEcosystemSnapshotAsync(CancellationToken ct = default) =>
+        await CallAsync<EcosystemSnapshot>(Methods.GetEcosystemSnapshot, TokenParams(), ct)
+        ?? new EcosystemSnapshot();
+
+    /// <summary>列出全部产品登记与实时运行状态。</summary>
+    public async Task<IReadOnlyList<ProductManifest>> ListProductsAsync(CancellationToken ct = default) =>
+        await CallAsync<List<ProductManifest>>(Methods.ListProducts, TokenParams(), ct) ?? [];
+
+    /// <summary>按 productId 取单个产品的登记说明；未知 ID 抛 <c>PRODUCT_NOT_FOUND</c>。</summary>
+    public async Task<ProductManifest> GetProductManifestAsync(string productId, CancellationToken ct = default) =>
+        await CallAsync<ProductManifest>(
+            Methods.GetProductManifest, TokenParams(new { productId }), ct)
+        ?? throw new InvalidOperationException("GetProductManifest returned an empty payload.");
+
     /// <summary>无法送达的事件记录（离线对账用）。事件本体仍在日志中，重连后按游标补拉。</summary>
     public async Task<IReadOnlyList<EventDeliveryFailure>> GetDeliveryFailuresAsync(
         string? applicationId = null, CancellationToken ct = default) =>

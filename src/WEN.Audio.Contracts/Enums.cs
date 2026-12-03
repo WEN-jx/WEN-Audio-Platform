@@ -116,6 +116,12 @@ public enum ApplicationKind
 
     /// <summary>Windows 音频设备/会话/路由控制器（v1.1）。</summary>
     AudioBus = 7,
+
+    /// <summary>智能声音设计 Agent（v1.4 生态占位；尚未建库，登记为 PendingIntegration）。</summary>
+    SoundDesigner = 8,
+
+    /// <summary>WEN Audio Platform 自身。</summary>
+    Platform = 9,
 }
 
 /// <summary>应用能力发现（宪法 8.4）。</summary>

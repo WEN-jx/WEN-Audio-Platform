@@ -1,7 +1,7 @@
 # WEN Audio Platform 1.4 — API 参考
 
 > 版本：1.4.0 ｜ 协议：1.4（最低客户端 1.0）｜ 传输：Named Pipe + JSON-RPC 2.0（帧=单行 JSON + `\n`，上限 16MiB）
-> 方法名常量：`src/WEN.Audio.Contracts/JsonRpcModel.cs` → `Methods`（44 个 Host 方法 + 1 个通知）
+> 方法名常量：`src/WEN.Audio.Contracts/JsonRpcModel.cs` → `Methods`（47 个 Host 方法 + 1 个通知）
 > 能力授权表：`src/WEN.Audio.Security/Security.cs` → `AuthorizationService`（枚举能力 + 字符串声明按“或”合并）
 > 通用接口：`docs/Spec/universal-interface.md`；决策：`docs/ADR/ADR-011-universal-domain-interface.md`
 
@@ -143,7 +143,21 @@ incremental, skippedScopes[], elapsedMilliseconds, changes[]`。
   匹配不到插件时 `matched=false`，但原始上报仍会入库（可能插件还没扫描）。
 - 等级提升严格按"实测到的那一级"：`load=Loaded` 只抬 `host-load`，不会连带抬 `process-audio`。
 
-## 4. 事件域（3）
+## 3e. WEN 音频生态（1.4）
+
+| 方法 | 参数 | 返回 | 所需能力 |
+|------|------|------|----------|
+| `GetEcosystemSnapshot` | — | `EcosystemSnapshot`（自有产品 + 双流关系 + 外部工具汇总） | 无（注册即可） |
+| `ListProducts` | — | `ProductManifest[]`（全部自有产品与实时运行状态） | 无（注册即可） |
+| `GetProductManifest` | `productId` | `ProductManifest`（16 项结构化登记） | 无（注册即可） |
+
+**只读**：这三个方法不改变任何状态，也不中转产品之间的业务调用。
+运行状态由"静态登记 + 当前在线会话"合并得出，**不要求四个产品同时启动**；
+未启动的产品报 `Offline`，尚未建库的产品（目前是 `wen.sound-designer`）报 `PendingIntegration`。
+
+外部工具部分只给数量与按类型的计数，不给路径——路径枚举没有必要，且会把本机信息暴露给所有注册方。
+
+
 
 | 方法 | 参数 | 返回 | 所需能力 |
 |------|------|------|----------|

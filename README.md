@@ -12,6 +12,10 @@
 > **1.4 增补**：增量扫描（279 条约 3 s → 0.44 s）、扫描变化记录、音源库根目录管理与
 > **库/素材目录分类**、CLI 双探测（版本 + 帮助 + 稳定性）、以及
 > **插件探测上报**——由 Audio Bus 这类有隔离宿主的组件上报，Platform 只记账。
+> **1.4 生态增补**：自有产品登记（`ProductManifest`，16 项结构化字段）、能力规范与
+> **数据流 / 能力流**分离的生态关系；`GetEcosystemSnapshot` / `ListProducts` /
+> `GetProductManifest` 三个只读方法，`CatalogInspector ecosystem` 可直接查看。
+> 尚未建库的产品（当前是 `wen.sound-designer`）登记为 `PendingIntegration`，不冒充已接入。
 > 首批接入：WEN Sound Cleaner、WEN Sound Library、WEN Audio Bus；未来：AAX 插件、Pro Tools/DAW、剪映、第三方。
 
 ## 宪法（20 条摘要，全文见交付报告）
@@ -112,7 +116,7 @@ tools/CatalogInspector/bin/Debug/net10.0-windows/CatalogInspector.exe history --
 - `docs/Spec/task-protocol.md` 任务交接协议（8 方法/授权模型/端到端时序/失败路径）
 - `docs/Spec/error-codes.md` 错误码清单（标准码 + -32001..-32071 平台码）
 - `docs/Spec/state-machines.md` 资产/任务/哈希/位置/操作/连接状态机
-- `docs/Spec/api-reference.md` 43 个协议方法参考 + 能力授权表
+- `docs/Spec/api-reference.md` 47 个协议方法参考 + 能力授权表
 - `docs/Spec/schema.md` SQLite v5 schema（21 表）+ 迁移规则与迁移前备份
 - `docs/Spec/tool-catalog.md` 本机能力说明书（对象类型/五级验证/六档风险/身份/音源库分类/增量/探测协作）
 - `docs/Spec/implementation-status.md` 实现状态对照（已实现/仅接口/未实现，附代码依据）

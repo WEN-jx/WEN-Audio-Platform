@@ -60,6 +60,9 @@ public static class ProtocolFeatures
     /// <summary>插件探测结果上报（ReportPluginProbe）——由具备宿主能力的产品上报（v1.4）。</summary>
     public const string PluginProbe = "plugin-probe";
 
+    /// <summary>WEN 音频生态：自有产品登记、能力规范与双流关系（v1.4）。</summary>
+    public const string AudioEcosystem = "audio-ecosystem";
+
     public static readonly IReadOnlyList<string> All =
     [
         ApplicationDomains,
@@ -76,6 +79,7 @@ public static class ProtocolFeatures
         IncrementalScan,
         LibraryRoots,
         PluginProbe,
+        AudioEcosystem,
     ];
 }
 
@@ -90,6 +94,9 @@ public static class PlatformDomains
 
     /// <summary>Audio Bus 的设备/会话/路由/快照域（不使用 Sound Asset ID）。</summary>
     public const string AudioBus = "wen.audio.bus";
+
+    /// <summary>Sound Designer 的创作任务域（规划态预留；该产品尚未建库）。</summary>
+    public const string SoundDesigner = "wen.audio.designer";
 }
 
 /// <summary>各域常用对象类型；域可以声明自己的扩展类型。</summary>

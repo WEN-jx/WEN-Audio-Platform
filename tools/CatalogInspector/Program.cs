@@ -49,9 +49,69 @@ public static class Program
             "verify" => await VerifyAsync(catalog, options),
             "history" => await HistoryAsync(catalog, options),
             "library" => await LibraryAsync(catalog, options),
+            "ecosystem" => await EcosystemAsync(catalog, database, options),
             "diag" => Diag(),
             _ => Unknown(command),
         };
+    }
+
+    /// <summary>
+    /// 生态视图：自有产品登记、双流关系与本机外部工具汇总。
+    ///
+    /// 与 scan 的区别：scan 回答"这台机器上装了什么"，ecosystem 回答"我们自己的产品怎么连"。
+    /// 两者合在一起才是完整的一张图，所以放在同一个 CLI 里。
+    /// </summary>
+    private static async Task<int> EcosystemAsync(
+        CapabilityCatalog catalog, PlatformDatabase database, Dictionary<string, string?> options)
+    {
+        var tools = await catalog.ListAsync(new ToolQuery { Limit = 5000 });
+        var snapshot = EcosystemRegistry.BuildSnapshot(
+            onlineApplicationIds: null,
+            externalTools: tools,
+            platformDataDirectory: database.Options.DataDirectory);
+
+        Console.WriteLine($"== WEN Audio Ecosystem（schema {snapshot.SchemaVersion}，生成于 {snapshot.GeneratedAt.ToLocalTime():yyyy-MM-dd HH:mm:ss}）==");
+        Console.WriteLine();
+        Console.WriteLine($"[自有产品] {snapshot.Products.Count} 项");
+        foreach (var p in snapshot.Products)
+        {
+            Console.WriteLine($"  {p.ProductId,-20} {p.Version,-14} {p.IntegrationState,-18} {p.RuntimeStatus,-18} {p.Name}");
+            Console.WriteLine($"      定位：{p.Positioning}");
+            Console.WriteLine($"      能力：{string.Join(", ", p.Capabilities.Select(c => c.CapabilityId))}");
+        }
+
+        Console.WriteLine();
+        Console.WriteLine($"[本机外部创作能力] 共 {snapshot.ExternalToolCount} 项");
+        foreach (var (kind, count) in snapshot.ExternalToolsByKind.OrderByDescending(k => k.Value))
+        {
+            Console.WriteLine($"  {kind,-18} {count,5}");
+        }
+
+        Console.WriteLine();
+        Console.WriteLine("[生态协作关系]");
+        foreach (var r in snapshot.Relations)
+        {
+            var mark = r.Kind == EcosystemRelationKind.DataFlow ? "数据流" : "能力流";
+            Console.WriteLine($"  [{mark}] {r.From} -> {r.To}");
+            Console.WriteLine($"      {r.Description}");
+        }
+
+        Console.WriteLine();
+        Console.WriteLine("[已知边界]");
+        foreach (var caveat in snapshot.Caveats)
+        {
+            Console.WriteLine($"  - {caveat}");
+        }
+
+        if (options.TryGetValue("json", out var jsonPath) && !string.IsNullOrWhiteSpace(jsonPath))
+        {
+            var json = JsonSerializer.Serialize(snapshot, JsonDefaults.Indented);
+            await File.WriteAllTextAsync(jsonPath, json, new UTF8Encoding(false));
+            Console.WriteLine();
+            Console.WriteLine($"written: {jsonPath}");
+        }
+
+        return 0;
     }
 
     /// <summary>
@@ -384,6 +444,7 @@ public static class Program
           verify  [--data <dir>] [--probe] [--id <toolId>]
           history [--data <dir>] [--limit <n>] [--run <runId>]
           library [--data <dir>] [--add <dir>] [--label <text>] [--remove <dir>]
+          ecosystem [--data <dir>] [--json <file>]
           diag
 
         --deep    深度扫描（含预设/音源库，慢）

@@ -129,6 +129,11 @@ public static class Methods
     public const string AddLibraryRoot = "AddLibraryRoot";
     public const string RemoveLibraryRoot = "RemoveLibraryRoot";
     public const string ReportPluginProbe = "ReportPluginProbe";
+
+    // v1.4 WEN 音频生态（只读说明书）
+    public const string GetEcosystemSnapshot = "GetEcosystemSnapshot";
+    public const string ListProducts = "ListProducts";
+    public const string GetProductManifest = "GetProductManifest";
 }
 
 /// <summary>推送用通知方法名。</summary>
@@ -203,6 +208,9 @@ public static class ErrorCodes
     public const int LibraryRootUnavailable = -32084;
     public const int PluginProbeRejected = -32085;
 
+    /// <summary>产品 ID 不在 WEN 音频生态登记中（v1.4）。</summary>
+    public const int ProductNotFound = -32086;
+
     public static string NameOf(int code) => code switch
     {
         ParseError => "PARSE_ERROR",
@@ -241,6 +249,7 @@ public static class ErrorCodes
         LibraryRootNotFound => "LIBRARY_ROOT_NOT_FOUND",
         LibraryRootUnavailable => "LIBRARY_ROOT_UNAVAILABLE",
         PluginProbeRejected => "PLUGIN_PROBE_REJECTED",
+        ProductNotFound => "PRODUCT_NOT_FOUND",
         _ => "UNKNOWN",
     };
 }
@@ -279,6 +288,9 @@ public sealed class PlatformException : Exception
 
     public static PlatformException AssetFileNotFound(FileId id) =>
         new(ErrorCodes.AssetFileNotFound, $"Asset file '{id}' not found.");
+
+    public static PlatformException ProductNotFound(string productId) =>
+        new(ErrorCodes.ProductNotFound, $"Product '{productId}' is not registered in the WEN Audio Ecosystem.");
 
     public static PlatformException ToolNotFound(string toolId) =>
         new(ErrorCodes.ToolNotFound, $"Tool '{toolId}' not found in the capability catalog.");

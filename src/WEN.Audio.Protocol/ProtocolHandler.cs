@@ -191,6 +191,11 @@ public sealed class ProtocolHandler
             Methods.RemoveLibraryRoot => Node(await _services.RemoveLibraryRootAsync(
                 request.Params?["path"]?.Str() ?? throw PlatformException.Param("path required"), ct)),
             Methods.ReportPluginProbe => Node(await HandleReportPluginProbeAsync(session, request, ct)),
+            // v1.4 WEN 音频生态（只读）
+            Methods.GetEcosystemSnapshot => Node(await _services.GetEcosystemSnapshotAsync(ct)),
+            Methods.ListProducts => Node(_services.ListProducts()),
+            Methods.GetProductManifest => Node(_services.GetProductManifest(
+                request.Params?["productId"]?.Str() ?? throw PlatformException.Param("productId required"))),
 
             _ => throw new PlatformException(ErrorCodes.MethodNotFound, $"Unknown method '{method}'."),
         };

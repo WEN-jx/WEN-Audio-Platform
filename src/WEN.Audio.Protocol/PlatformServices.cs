@@ -580,6 +580,40 @@ public sealed class PlatformServices
         await _database.WriteAsync(
             ctx => _files.SetStateAsync(ctx, fileId, state), ct);
 
+    // ---------------- WEN 音频生态（v1.4，只读） ----------------
+
+    /// <summary>
+    /// 生态快照：自有产品 + 双流关系 + 外部工具汇总。
+    /// </summary>
+    /// <remarks>
+    /// 运行状态由"静态登记 + 当前在线会话"合并得出，因此不要求四个产品同时启动。
+    /// 外部工具部分只给数量和按类型的计数——罗列路径既没必要，也会把本机信息暴露给所有注册方。
+    /// </remarks>
+    public async Task<EcosystemSnapshot> GetEcosystemSnapshotAsync(CancellationToken ct = default)
+    {
+        var onlineIds = _registry.ActiveSessions.Select(s => s.ApplicationId).ToList();
+        var tools = await Capabilities.ListAsync(new ToolQuery { Limit = 5000 }, ct);
+        return EcosystemRegistry.BuildSnapshot(onlineIds, tools, _database.Options.DataDirectory);
+    }
+
+    public IReadOnlyList<ProductManifest> ListProducts()
+    {
+        var onlineIds = _registry.ActiveSessions.Select(s => s.ApplicationId).ToList();
+        return EcosystemRegistry.BuildProducts(onlineIds, _database.Options.DataDirectory);
+    }
+
+    public ProductManifest GetProductManifest(string productId)
+    {
+        if (string.IsNullOrWhiteSpace(productId))
+        {
+            throw PlatformException.Param("productId required");
+        }
+
+        return ListProducts().FirstOrDefault(p =>
+                   string.Equals(p.ProductId, productId.Trim(), StringComparison.OrdinalIgnoreCase))
+               ?? throw PlatformException.ProductNotFound(productId);
+    }
+
     /// <summary>某资产的全部文件位置（默认含历史位置）。</summary>
     public async Task<IReadOnlyList<AssetFileRecord>> ListAssetFilesAsync(
         AssetId assetId, bool includeHistory = true, CancellationToken ct = default) =>
@@ -881,5 +915,6 @@ public sealed class PlatformServices
         Methods.DiscoverTools, Methods.ListTools, Methods.GetTool, Methods.VerifyTools, Methods.GetToolCatalog,
         Methods.GetScanHistory, Methods.ListLibraryRoots, Methods.AddLibraryRoot, Methods.RemoveLibraryRoot,
         Methods.ReportPluginProbe,
+        Methods.GetEcosystemSnapshot, Methods.ListProducts, Methods.GetProductManifest,
     ];
 }
