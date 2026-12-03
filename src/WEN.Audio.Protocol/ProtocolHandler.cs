@@ -159,6 +159,7 @@ public sealed class ProtocolHandler
                 session.ApplicationId, Deserialize<AssetFileBindRequest>(request.Params), ct)),
             Methods.MoveAssetFile => Node(await _services.MoveAssetFileAsync(
                 session.ApplicationId, Deserialize<AssetFileMoveRequest>(request.Params), ct)),
+            Methods.SetAssetFileState => await HandleSetAssetFileStateAsync(session, request, ct),
             Methods.ListAssetFiles => Node(await _services.ListAssetFilesAsync(
                 GetAssetId(request.Params),
                 request.Params?["includeHistory"] is not { } includeHistory
@@ -296,6 +297,15 @@ public sealed class ProtocolHandler
             ?? throw PlatformException.Param("path required");
         var file = await _services.GetAssetFileByPathAsync(path, ct);
         return Node(new { found = file is not null, file });
+    }
+
+    private async Task<JsonNode> HandleSetAssetFileStateAsync(
+        ApplicationSession session, JsonRpcRequest request, CancellationToken ct)
+    {
+        var payload = Deserialize<AssetFileStateRequest>(request.Params);
+        var updated = await _services.SetAssetFileStateAsync(
+            session.ApplicationId, payload.FileId, payload.State, ct);
+        return Node(updated);
     }
 
     private async Task<JsonNode> HandleSubscribeAsync(

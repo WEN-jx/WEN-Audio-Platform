@@ -1,7 +1,7 @@
-# WEN Audio Platform 1.2 — API 参考
+# WEN Audio Platform 1.4 — API 参考
 
-> 版本：1.2.0 ｜ 协议：1.2（最低客户端 1.0）｜ 传输：Named Pipe + JSON-RPC 2.0（帧=单行 JSON + `\n`，上限 16MiB）
-> 方法名常量：`src/WEN.Audio.Contracts/JsonRpcModel.cs` → `Methods`（33 个 Host 方法 + 1 个通知）
+> 版本：1.4.0 ｜ 协议：1.4（最低客户端 1.0）｜ 传输：Named Pipe + JSON-RPC 2.0（帧=单行 JSON + `\n`，上限 16MiB）
+> 方法名常量：`src/WEN.Audio.Contracts/JsonRpcModel.cs` → `Methods`（44 个 Host 方法 + 1 个通知）
 > 能力授权表：`src/WEN.Audio.Security/Security.cs` → `AuthorizationService`（枚举能力 + 字符串声明按“或”合并）
 > 通用接口：`docs/Spec/universal-interface.md`；决策：`docs/ADR/ADR-011-universal-domain-interface.md`
 
@@ -70,6 +70,7 @@
 |------|------|------|----------|
 | `BindAssetFile` | `assetId, path, contentHash?, fileSize?` | `AssetFileRecord`（幂等） | AssetManagement / Organize / Scan |
 | `MoveAssetFile` | `fileId, newPath, isRename?, operationId?, contentHash?, fileSize?` | `AssetFileRecord`（发 AssetRenamed 或 AssetMoved） | Rename / Move / Organize / AssetManagement |
+| `SetAssetFileState` | `fileId, state`（`Active` / `Missing` / `OfflineVolume`） | `AssetFileRecord`（只改状态，FileId 与位置历史不变） | AssetManagement / Organize / Scan |
 | `ListAssetFiles` | `assetId, includeHistory?`（默认 true） | `AssetFileRecord[]` | Search / Resolve / AssetManagement / Scan / Organize |
 | `GetAssetFileByPath` | `path` | `{ found, file? }` | Search / Resolve / AssetManagement / Scan / Organize |
 
@@ -149,6 +150,7 @@ incremental, skippedScopes[], elapsedMilliseconds, changes[]`。
 | `SubscribeEvents` | `fromSequence?`（重连补拉起点） | 确认 + 后续 `PlatformEvent` 推送 | 无（注册即可） |
 | `AcknowledgeEvent` | `sequence` | 推进本应用游标 | 无 |
 | `PublishDomainEvent` | 见 §2 | `EventEnvelope` | `platform.event.publish` |
+| `GetDeliveryFailures` | `applicationId?` | `EventDeliveryFailure[]`（投递失败诊断，事件本体仍在日志中） | 无（只看自己） |
 
 订阅走**独立连接**（SDK 自动管理）：推送与请求/响应分离，ACK 走控制连接。
 断线重连：SDK 以本地已 ACK 游标为 `fromSequence` 自动补拉，**至少一次**。

@@ -109,6 +109,7 @@ public static class Methods
     // v1.2 公共文件身份（ADR-012）：Asset ↔ File ↔ Location 三方映射
     public const string BindAssetFile = "BindAssetFile";
     public const string MoveAssetFile = "MoveAssetFile";
+    public const string SetAssetFileState = "SetAssetFileState";
     public const string ListAssetFiles = "ListAssetFiles";
     public const string GetAssetFileByPath = "GetAssetFileByPath";
 

@@ -238,6 +238,12 @@ public sealed class PlatformClient : IAsyncDisposable
         await CallAsync<List<AssetFileRecord>>(Methods.ListAssetFiles,
             TokenParams(new { assetId = assetId.Value, includeHistory }), ct) ?? [];
 
+    /// <summary>标记文件状态（缺失 / 卷离线）。FileId 与历史位置保持不变。</summary>
+    public async Task<AssetFileRecord> SetAssetFileStateAsync(
+        FileId fileId, AssetFileState state, CancellationToken ct = default) =>
+        await CallAsync<AssetFileRecord>(Methods.SetAssetFileState,
+            TokenParams(new { fileId = fileId.Value, state = state.ToString() }), ct);
+
     /// <summary>按路径反查当前绑定。用于 Cleaner 独立扫描后认领 Library 已有资产。</summary>
     public async Task<AssetFileLookup> GetAssetFileByPathAsync(string path, CancellationToken ct = default) =>
         await CallAsync<AssetFileLookup>(Methods.GetAssetFileByPath, TokenParams(new { path }), ct)

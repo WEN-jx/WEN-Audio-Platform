@@ -876,7 +876,7 @@ public sealed class PlatformServices
         Methods.CreateTask, Methods.AcceptTask, Methods.UpdateTaskStatus, Methods.CompleteTask,
         Methods.FailTask, Methods.GetTaskResult, Methods.ListPendingTasks, Methods.CancelTask,
         Methods.ReportOperation, Methods.UpdateAssetLocation,
-        Methods.BindAssetFile, Methods.MoveAssetFile, Methods.ListAssetFiles,
+        Methods.BindAssetFile, Methods.MoveAssetFile, Methods.SetAssetFileState, Methods.ListAssetFiles,
         Methods.GetAssetFileByPath, Methods.GetDeliveryFailures,
         Methods.DiscoverTools, Methods.ListTools, Methods.GetTool, Methods.VerifyTools, Methods.GetToolCatalog,
         Methods.GetScanHistory, Methods.ListLibraryRoots, Methods.AddLibraryRoot, Methods.RemoveLibraryRoot,

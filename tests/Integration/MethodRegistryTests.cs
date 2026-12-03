@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.RegularExpressions;
 using System.Text.Json.Nodes;
 using WEN.Audio.Contracts;
 using WEN.Audio.Protocol;
@@ -141,5 +142,52 @@ public class MethodRegistryTests
 
         Assert.True(unwired.Count == 0,
             $"Declared in SupportedMethods but not dispatched by Host: {string.Join(", ", unwired)}");
+    }
+
+    /// <summary>
+    /// 文档里写出来的方法必须真实存在。
+    ///
+    /// 为什么需要这条：Method_Constants_Have_No_Duplicates 与
+    /// Declared_Methods_Are_All_Dispatched 都只校验"常量 ↔ 分发"，
+    /// 抓不到"文档承诺了一个根本没有常量的方法"——SetAssetFileState 就是这么漏了一个版本。
+    /// </summary>
+    [Fact]
+    public void ApiReference_Documented_Methods_Are_All_Declared()
+    {
+        var docPath = FindRepositoryFile(Path.Combine("docs", "Spec", "api-reference.md"));
+        Assert.True(docPath is not null, "cannot locate docs/Spec/api-reference.md from test output directory");
+
+        var declared = AllMethodConstants().ToHashSet(StringComparer.Ordinal);
+        var rowPattern = new Regex(@"^\|\s*`([A-Z][A-Za-z0-9]+)`\s*\|", RegexOptions.Compiled);
+
+        var documented = File.ReadLines(docPath!)
+            .Select(line => rowPattern.Match(line.Trim()))
+            .Where(m => m.Success)
+            .Select(m => m.Groups[1].Value)
+            .ToHashSet(StringComparer.Ordinal);
+
+        Assert.NotEmpty(documented);
+
+        var missing = documented.Where(name => !declared.Contains(name))
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToList();
+
+        Assert.True(missing.Count == 0,
+            $"Documented in docs/Spec/api-reference.md but not declared in Methods: {string.Join(", ", missing)}");
+    }
+
+    /// <summary>从测试输出目录向上找仓库根（bin/Debug/net10.0-windows/... 逐级回溯）。</summary>
+    private static string? FindRepositoryFile(string relativePath)
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            var candidate = Path.Combine(dir.FullName, relativePath);
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return null;
     }
 }

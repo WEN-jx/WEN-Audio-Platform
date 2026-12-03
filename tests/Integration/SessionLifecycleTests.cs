@@ -105,7 +105,7 @@ public class SessionLifecycleTests
 
             var delivered = await Task.WhenAny(received.Task, Task.Delay(TimeSpan.FromSeconds(5)));
             Assert.Same(received.Task, delivered);
-            Assert.Equal(probeName, received.Task.Result.EventName);
+            Assert.Equal(probeName, (await received.Task).EventName);
         }
         finally
         {

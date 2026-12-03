@@ -131,6 +131,7 @@ public static class AuthorizationService
         // v1.2 公共文件身份（ADR-012）
         [Methods.BindAssetFile] = [Capability.AssetManagement, Capability.Organize, Capability.Scan],
         [Methods.MoveAssetFile] = [Capability.Rename, Capability.Move, Capability.Organize, Capability.AssetManagement],
+        [Methods.SetAssetFileState] = [Capability.AssetManagement, Capability.Organize, Capability.Scan],
         [Methods.ListAssetFiles] = [Capability.Search, Capability.Resolve, Capability.AssetManagement, Capability.Scan, Capability.Organize],
         [Methods.GetAssetFileByPath] = [Capability.Search, Capability.Resolve, Capability.AssetManagement, Capability.Scan, Capability.Organize],
     };
