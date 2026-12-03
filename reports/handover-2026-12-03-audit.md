@@ -798,3 +798,32 @@ dotnet test                              → Core 311 通过 / Integration 57 �
 2 例跳过是 `RealPlatformClosedLoopTests`（需要真实 Platform Host）。
 新增 `PlatformV14Tests` 8 例：版本断言、说明书 JSON 解析、重连重订阅、重连前不误订阅、
 版本事件回填正/负例、未知事件不卡流、刻意忽略不留噪音。
+
+---
+
+## 17. S1-3 补充取证（2026-12-03，只读，未打开任何数据库写入）
+
+为确认"哪一份是现役库"，查了两处数据根的备份历史与目录内容（仅文件系统层，未执行任何写操作）：
+
+| 位置 | Database | Backup | 结论性迹象 |
+|---|---|---|---|
+| `E://WEN Sound Cleaner Data`（程序默认） | `wensoundcleaner.db` 68 KB、v3、**0 行** | **空**（2026-10-31 20:05 建） | 只被打开过一次，之后没有任何活动 |
+| `E://项目//WEN Sound Cleaner\data` | `wensoundcleaner.db` 355 MB、v2、**537,953 行** | 两份大备份：`v1-20261002`（370 MB）、`v2-before-assetmap-20261030`（372 MB） | 真实素材库；迁移到 v3 前做过备份 |
+
+**推断**：真实库仍在项目目录下，数据根从未搬到默认位置。按当前代码（`AppPaths.DefaultDataRoot` 是 `const`、
+无环境变量或参数覆盖），**程序启动只会打开那个 0 行的空库**——用户看不到自己的 53 万条素材。
+
+`v2-before-assetmap-20261030` 这个文件名说明"给真实库加 FileAssetMap（v3）"这件事曾被启动过，
+但项目库现在仍是 v2，说明那次迁移没有落到这份库上（可能迁的是副本，或迁移后回退了）。
+这一点**未经验证**，只是文件名与 user_version 的矛盾，写在这里以免后续被当成已确认事实。
+
+### 建议的处置（**需用户明确同意后才执行**）
+
+1. 退出 Cleaner；
+2. 把两份 DB 各复制一份到带日期的备份目录（不做原地覆盖）；
+3. 把项目库复制到 `E://WEN Sound Cleaner Data\Database\wensoundcleaner.db`；
+4. 启动 Cleaner，让它自己跑 v2 → v3 迁移（它会先建 pre-migration 备份）；
+5. 验收：`Libraries = 5`、`Files = 537,953`、`FileAssetMap` 存在且 `PRAGMA user_version = 3`。
+
+**替代方案**（更干净但需要改代码）：给 `AppPaths` 加数据根覆盖（环境变量或配置文件），
+不再依赖 `const`。这会落在闭环 4 的改动面里，需要单独确认。
