@@ -9,9 +9,33 @@ namespace Recovery;
 /// 恢复测试：崩溃（进程退出）后事件不丢失、游标保留、消费者可续传；
 /// 迁移失败必须回滚（ADR-010）。
 /// </summary>
-public class RecoveryTests
+public class RecoveryTests : IDisposable
 {
-    private static string NewDir() => Path.Combine(Path.GetTempPath(), $"wen-rec-{Guid.CreateVersion7():N}");
+    private readonly List<string> _created = [];
+
+    private string NewDir()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"wen-rec-{Guid.CreateVersion7():N}");
+        _created.Add(path);
+        return path;
+    }
+
+    public void Dispose()
+    {
+        // 连接池不清，目录里的 .db 仍被占用，删除会失败——留下的临时目录会一直堆在 %TEMP%。
+        SqliteConnection.ClearAllPools();
+
+        foreach (var directory in _created)
+        {
+            try
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
 
     [Fact]
     public async Task CrashBeforeAck_EventsSurvive_Restart()

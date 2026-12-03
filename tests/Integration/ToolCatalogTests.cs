@@ -27,6 +27,10 @@ public class ToolCatalogTests : IDisposable
     {
         try
         {
+            // 连接池仍持有 .db 句柄，不清池 Directory.Delete 必失败；
+            // 这个异常以前被 catch 吞掉，所以临时目录一直在 %TEMP% 里堆积。
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+
             Directory.Delete(_root, recursive: true);
         }
         catch (IOException)
