@@ -369,8 +369,18 @@ tests/Integration/SessionLifecycleTests.cs(108,51): warning xUnit1031:
 
 - 证据：Library 订阅并处理 `AssetHashUpdated`；Platform 侧 `EventType.AssetHashUpdated` 出现次数 **0**
   （`grep -rn "EventType.AssetHashUpdated" src/` 无结果，`Contracts/Enums.cs` 定义除外）。
+- **2026-12-03 补充核实（比原结论更严重）**：Platform 不仅没有发出该事件，**连"给已有资产写回哈希"的
+  入口都没有**。服务层只有两处写 `Content`：`CreateAsset`（`PlatformServices.cs:204`）与
+  `CreateAssetVersion`（`:440`）。`UpdateMetadataAsync` 只接受 `AssetMetadata`/`UserMetadata`，
+  改不了 `Content.Hash`；协议上也没有 `SetAssetHash` 之类的方法。
+  所以 `AssetHashUpdated` 无从产生——不是"忘了发"，是**无处可发**。
 - 后果：Library 的哈希回填流程永远等不到，界面上表现为"哈希一直待计算"。
-- 建议：要么 Platform 增加"补算哈希"入口并补事件，要么 Library 改用 `AssetVersionCreated` 载荷里的哈希。
+- 两条可行路线（详见 §10 第 3c 步）：
+  - **路线 A（零 Platform 改动）**：让计算结果走 `CreateAssetVersion`，哈希落在信封的
+    `EventEnvelope.ContentId`（`EventsModel.cs:37`）；Library 改消费 `AssetVersionCreated`。
+    代价：凭空产生版本号，语义不干净。
+  - **路线 B（需 Platform 改）**：新增 `SetAssetHash` 方法 + 发 `AssetHashUpdated`。
+    与闭环 1 的 `SetAssetFileState` 是同一类缺口，建议**一起补**。
 
 #### S2-3 Library 静默丢弃 7 类事件并推进游标
 
