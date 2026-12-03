@@ -917,3 +917,72 @@ SOP 里"对象项目 `E://WorkBuddy Ai\SoundCleaner\`"这条路径已失效，�
 ⚠️ **推送前必须知道**：Audio Bus 那 7 个里只有 1 个是本轮的，另外 6 个是更早的本地提交；
 Library 的 4 个里有 3 个是 v8/v9/v10 的既有工作。推这两个仓库等于**替别人发布他们的提交**，
 需要明确授权，不能顺手推。
+
+---
+
+## 19. 生态模块与路径改造落地（2026-12-03，Platform `809a2b3` / Cleaner `7060dfa`）
+
+### 19.1 WEN 音频生态（Platform）
+
+新增 `EcosystemModel.cs`：`ProductManifest`（16 项字段）、`ProductCapabilitySpec`、
+`EcosystemRelation`（数据流 / 能力流分离）、`EcosystemSnapshot`、静态登记表 `EcosystemRegistry`。
+
+协议 44 → **47** 个方法：`GetEcosystemSnapshot` / `ListProducts` / `GetProductManifest`，
+新增错误码 `PRODUCT_NOT_FOUND(-32086)`，`ProtocolFeatures.AudioEcosystem` 进入 `All`。
+读取路径贯通 Service → Handler → SDK → `CatalogInspector ecosystem`。
+
+**三处偏离方案，都是有意的：**
+
+1. **产品版本不写 `"1.4.0"`**。1.4 是协议版本，不是产品版本；照抄会让登记表从第一天起就是假数据。
+   已改用各仓库真实版本：Cleaner `1.0.1`、Library `1.0.2`、AudioBus `3.0.32`、Platform `ProtocolVersions.Host`。
+2. **`ProtocolFeatures.AudioEcosystem` 必须进 `All`**。方案只加了常量没进列表，
+   客户端就探测不到这条能力，等于白加。
+3. **测试写 4 例而不是 2 例**。多出的两例分别钉"未启动产品必须是 Offline 而不是消失"
+   和"只读性（读三次结果一致）"——这两条是最容易被后续改动破坏的。
+
+`CatalogInspector ecosystem` 实跑输出（277 项外部能力）：
+
+```
+[自有产品] 5 项
+  wen.sound-cleaner    1.0.1          Integrated         Offline
+  wen.sound-library    1.0.2          Integrated         Offline
+  wen.sound-designer   0.0.0-planned  PendingIntegration PendingIntegration
+  wen.audio-bus        3.0.32         Integrated         Offline
+  wen.audio-platform   1.4.0          Integrated         Online
+
+[本机外部创作能力] 277 项：Application 162 / Vst3Plugin 65 / CliTool 24 / Preset 21 / Vst2Plugin 4 / Sdk 1
+```
+
+**关于 Sound Designer**：磁盘上确实没有代码库（`E://项目`、`E://WEN`、`D://`、用户目录均已搜过）。
+另外，Platform 既有文档里的 "Sound Designer" 是**用户角色**（音效设计师），不是产品名；
+登记时已改用产品 ID `wen.sound-designer` 并在定位里写明"尚未建库"，避免两种含义混用。
+
+### 19.2 Cleaner 数据根解析
+
+`AppPaths` 增加 `ResolveDefaultDataRoot()`，优先级：环境变量 → E 盘（沿用既有行为）→
+第一个非系统盘 → 最后才降级 LocalApplicationData。本机仍解析为
+`E://WEN Sound Cleaner Data`（测试断言不变）。
+
+`AppPathsTests` 同步改为断言**规则**而不是本机盘符：原来写死 `E://WEN Sound Cleaner Data`，
+在没有 E 盘的机器上只会误报，而这种"只在本机成立"的测试比没有测试更糟。
+
+### 19.3 验收与推送
+
+```
+Platform：0 错误 0 警告；215 例全通过（211 + 生态 4 例）；CLI ecosystem 输出正常
+Cleaner ：0 错误 0 警告；821 + 238 = 1059 例全通过
+```
+
+推送日志：
+
+```
+Platform  cb4ec0b..809a2b3  master -> master      （10 个提交）
+Cleaner   e0b980f..7060dfa  main   -> main        （2 个提交）
+```
+
+**一个环境事实**：`~/.ssh/wen_platform_ed25519` 是**只授权 Platform 仓库的 deploy key**，
+推到 Cleaner 时会报 `Permission to WEN-jx/WEN-Sound-Cleaner.git denied to deploy key`；
+Cleaner 走 HTTPS 首次失败（连接中断），重试成功。换机器时要记得这一点。
+
+**仍未推送**：Audio Bus（7 个，其中 6 个非本轮）、Library（4 个，其中 3 个非本轮）。
+推这两个仓库等于替别人发布他们的提交，需单独授权。
