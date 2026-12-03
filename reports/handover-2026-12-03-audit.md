@@ -827,3 +827,93 @@ dotnet test                              → Core 311 通过 / Integration 57 �
 
 **替代方案**（更干净但需要改代码）：给 `AppPaths` 加数据根覆盖（环境变量或配置文件），
 不再依赖 `const`。这会落在闭环 4 的改动面里，需要单独确认。
+
+---
+
+## 18. 闭环 4 落地与 S1-3 迁移执行记录（2026-12-03）
+
+### 18.1 闭环 4（Cleaner 提交 `6b19709`）
+
+| 项 | 改动 |
+|---|---|
+| S1-4 | `FileAssetMap` 去掉到 `Files` 的外键与 `ON DELETE CASCADE`；同时改掉了一段"必须级联、否则留孤儿"的旧注释（两种解释同时存在比没有注释更糟） |
+| S1-5 | 建资产后补 `BindAssetFile`；移动/改名走"查身份 → 补绑 → Move"；`FileMissing` 用 `SetAssetFileState` 上报并按卷在线状态区分 `Missing` / `OfflineVolume` |
+| 协议 | `ProtocolVersion` 改为跟随 `ProtocolVersions.Current`（1.4），声明 `platform.capability.read` |
+| S3-7 | `AppPathsTests` 不再断言 `E://` 盘符，改为断言相对数据根结构 |
+
+```
+dotnet build WEN-SoundCleaner.slnx -t:Rebuild  → 0 错误 0 警告
+dotnet test                                    → Core 821 通过 / UI 238 通过 / 0 失败
+```
+
+**三条旧测试被反转或改写，理由都写进了代码**（不是为了过测试而放宽）：
+
+1. `FileAssetMap_HasForeignKeyCascade_ToFiles` → `..._HasNoForeignKey_SoIdentityOutlivesTheFile`：
+   原断言"删文件必须级联删映射"，与"身份不可丢失"冲突，方向反了。
+2. `C10_ProtocolConstants_AreExactlyTheFrozenOnes`、`DefaultIntegrationOptions_AreDisabled`：
+   原断言写死 `"1.0"`，改为断言"等于契约当前版本"——仍能抓住"自己发明版本号"，但不会再锁死在旧版本上。
+
+**反向验证**：把 CASCADE 加回 DDL，两条 S1-4 测试立即失败（2 失败 / 3 通过）；改回后全绿。
+证明新测试不是空转。
+
+### 18.2 S1-3 迁移执行（按用户授权，全程 E 盘）
+
+```
+备份（哈希核验通过）
+  E://WEN Sound Cleaner Data\Backup\s1-3-migration-20261203\
+    empty-v3-original.db          69,632 B      a5aa96eb…
+    project-v2-537k-original.db  372,097,024 B  675ebc9b…
+覆盖
+  project-v2-537k-original.db → E://WEN Sound Cleaner Data\Database\wensoundcleaner.db
+  （覆盖后哈希仍为 675ebc9b…，与源一致）
+启动新版 Cleaner 触发 v2 → v3 迁移
+```
+
+迁移后只读校验（真实输出）：
+
+```
+PRAGMA integrity_check                    → ok
+PRAGMA user_version                       → 3
+SELECT COUNT(*) FROM Files                → 537953
+PRAGMA foreign_key_list(FileAssetMap)     → (空)
+SELECT COUNT(*) FROM FileAssetMap         → 537953
+Libraries / Operations                    → 5 / 142
+```
+
+**项目目录里的原件未改动**：迁移前后 sha256 均为 `675ebc9b…`。
+
+### 18.3 迁移过程中的两个观察（不是缺陷，但要知道）
+
+1. **Cleaner 的迁移没有自动备份**。`DatabaseService` 里搜不到任何备份逻辑，
+   `Backup/` 下迁移后也没有新文件——这次能安全回退，靠的是 §18.2 手工做的那两份。
+   与 Platform 的"迁移前强制备份"不是一回事，不要混为一谈。
+2. 项目目录里那个 `wensoundcleaner-v2-before-assetmap-20261030.db` 的名字暗示"迁 v3 前备份过"，
+   但代码里没有任何地方生成这种命名。来源不明（可能是早先的脚本或人工），**不要当成机制存在**。
+
+### 18.4 闭环 5 需要的上下文
+
+**handoff 文档全部落后，与 1.4 不对齐：**
+
+| 文档 | 声称基线 |
+|---|---|
+| `AudioBus_Integration_Spec.md` | Platform **1.1** |
+| `DeepSeek_Cleaner_Integration_SOP.md` | Platform **1.0** |
+| `Step5_Library_Integration_Spec.md` | Platform **1.0** |
+| `ThirdParty_Integration_Guide.md` | Platform **1.0** |
+
+四份都需要：协议版本、方法清单（43 → 44）、能力声明要求（`platform.capability.*`）、
+以及本次新接入的 `SetAssetFileState` / `BindAssetFile` / `MoveAssetFile` / `ReportPluginProbe` 的用法。
+SOP 里"对象项目 `E://WorkBuddy Ai\SoundCleaner\`"这条路径已失效，要改成实际路径。
+
+**四仓库 Git 状态（截至 2026-12-03 13:40）：**
+
+| 仓库 | HEAD | 工作区 | 未推送 | 其中属于本轮 |
+|---|---|---:|---:|---|
+| Platform | `12cf927` | 干净 | 7 | 7 |
+| Audio Bus | `89d18a9` | 干净 | 7 | **1** |
+| Library | `63e9346` | 16 项（AI 改动） | 4 | **1** |
+| Cleaner | `6b19709` | 干净 | 1 | 1 |
+
+⚠️ **推送前必须知道**：Audio Bus 那 7 个里只有 1 个是本轮的，另外 6 个是更早的本地提交；
+Library 的 4 个里有 3 个是 v8/v9/v10 的既有工作。推这两个仓库等于**替别人发布他们的提交**，
+需要明确授权，不能顺手推。
