@@ -304,7 +304,7 @@ tests/Integration/SessionLifecycleTests.cs(108,51): warning xUnit1031:
 - 影响面：Library 的实时同步功能形同失效，直到重启应用。
 - 建议：重连成功后必须重新订阅并从头补拉（Platform 侧 `SubscribeEvents` 支持从游标补拉，接口已就绪）。
 
-#### S1-2 文档承诺的 `SetAssetFileState` **调不到**
+#### S1-2 文档承诺的 `SetAssetFileState` **调不到** —— ✅ 已修复（2026-12-03，见 §14）
 
 - 证据：
   - 实现：`src/WEN.Audio.Protocol/PlatformServices.cs:578` `SetAssetFileStateAsync`
@@ -434,13 +434,13 @@ tests/Integration/SessionLifecycleTests.cs(108,51): warning xUnit1031:
 
 见 §1.2。风险是"有人以为是主仓库"。
 
-#### S3-3 缺少"文档提到的 API 必须存在"的契约测试
+#### S3-3 缺少"文档提到的 API 必须存在"的契约测试 —— ✅ 已修复（见 §14）
 
 `MethodRegistryTests` 保证了"常量 == SupportedMethods == 分发"，但**不保证文档里写的 API 存在**。
 S1-2 就是从这个缝里漏过去的。建议加一个测试：解析 `docs/Spec/api-reference.md` 表格里的方法名，
 断言每个都在 `Methods` 里。
 
-#### S3-4 一个既有编译警告
+#### S3-4 一个既有编译警告 —— ✅ 已消除（见 §14）
 
 `tests/Integration/SessionLifecycleTests.cs:108` `xUnit1031`（阻塞式等待）。不影响正确性，建议改 `await`。
 
@@ -662,3 +662,31 @@ GIT_SSH_COMMAND='ssh -i ~/.ssh/wen_platform_ed25519 -o IdentitiesOnly=yes' git p
 | AudioBus 协议 1.0 | `WENAudioBus-V3/src/WenAudioBus/Integration/PlatformContract.cs:45` |
 | AudioBus 能力空集 | 同上 `:249` 注释 |
 | 陈旧副本落后 8 提交 | `E:\WEN\WENAudioBus\platform` HEAD `f61d49d` |
+
+---
+
+## 14. 闭环 1 落地记录（2026-12-03，提交 `f8fe937`）
+
+审计发现的问题里，有三条与 Platform 自身直接相关，已在本轮修复并验证。
+
+| 项 | 改动 | 验证 |
+|---|---|---|
+| S1-2 `SetAssetFileState` 调不到 | `Contracts/JsonRpcModel.cs` 加常量；`Contracts/FileModel.cs` 加 `AssetFileStateRequest`；`ProtocolServices.AllMethods` 登记；`ProtocolHandler` 加分发与处理器；`Security` 加授权；`SDK` 加 `SetAssetFileStateAsync`；`api-reference.md` 补行 | 集成测试 `AssetFileStateTests` 2 例：无权限被拒（`CAPABILITY_DENIED`）且状态未被改动；标记 `Missing` 后 `FileId`/`AssetId` 不变、可读回、可改回 `Active` |
+| S3-3 文档漂移无兜底 | `MethodRegistryTests.ApiReference_Documented_Methods_Are_All_Declared`：解析 `api-reference.md` 表格首列，断言每个方法名都有对应常量 | **反向验证过**：把文档里的方法名故意改错，测试立即失败并指名 `SomeMethodThatDoesNotExist` |
+| S3-4 `xUnit1031` 警告 | `SessionLifecycleTests.cs:108` 的 `.Result` 改为 `await` | 重建后 **0 警告** |
+
+验证结果：
+
+```
+dotnet build WEN-Audio-Platform.slnx -t:Rebuild   → 0 错误 0 警告
+dotnet test  WEN-Audio-Platform.slnx              → 211 例通过，0 失败 0 跳过
+（Unit 120 / Integration 48 / Contract 14 / Migration 10 / Security 6 / Compatibility 5 / Recovery 3 / Performance 3 / Concurrency 2）
+```
+
+另更正一处文档陈旧：`api-reference.md` 标题与版本行原为「1.2 / 协议 1.2 / 33 个方法」，
+实际已是 1.4 / 44 个方法，一并改正；同时补上此前漏记的 `GetDeliveryFailures`。
+
+**闭环 0 结果**（Cleaner 构建基线切到 1.4）：编译 0 错误 0 警告；
+`WENSoundCleaner.Tests` 816 通过、`WENSoundCleaner.UiTests` 238 通过，合计 **1054 通过 0 失败**。
+说明 1.2 → 1.4 对 Cleaner 是向后兼容的（它只用到 1.0–1.1 级 API）。
+注意：这只证明"能编译能跑"，不证明 Cleaner 用上了 1.4——它的 `ProtocolVersion` 仍是 `"1.0"`。
