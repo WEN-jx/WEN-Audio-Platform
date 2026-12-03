@@ -182,7 +182,42 @@
 | Contract / Migration / Security / Concurrency / Recovery / Compatibility / Performance | 43 | 版本断言与迁移链更新到 v6 校验点 |
 | **合计** | **208** | 全部通过 |
 
-## 10. 下一步建议
+## 10. 收尾清理
+
+### 删除的临时产物
+
+| 内容 | 数量/体积 | 来源 |
+|------|-----------|------|
+| `E://Temp//wen-*` 扫描与测试数据目录 | 573 个 / 约 615 MB（含 platform.db、夹具 .vst3、JSON 导出） | 本轮与上轮验收、集成测试、xunit 临时目录 |
+| `E://Temp//{cat,probe,cat-deep}.json`、`wen-commit-1.txt` | 4 个文件 | 扫描导出与提交信息草稿 |
+
+清理后 `E://Temp` 从 5875 MB 降到 5520 MB（去重口径，实际回收约 355 MB）。
+
+### 顺手修掉的根因（否则每次跑测试都会再堆 32 个）
+
+多数测试的 `Dispose` 里 `Directory.Delete` 一直失败，异常被 `catch {}` 吞掉：
+SQLite 连接池还持有 `.db` 句柄。修法是删除前先 `ClearAllPools()`，
+并给原本完全没有清理逻辑的 `RecoveryTests` / `CompatibilityTests` 补上 `Dispose`。
+
+实测：整轮 208 例测试的残留从 **32 个降到 3 个**。剩下 3 个是
+性能测试的输出目录（有意保留的报告）与 2 个 SQLite WAL 句柄时序冲突，已列为已知项。
+
+### 保留的
+
+| 内容 | 理由 |
+|------|------|
+| `E://Temp//wenbusverify*`、`wensl-audio-tests-*`（331 个） | **不是本轮产物**，属 Audio Bus / Sound Library，不动 |
+| `E://项目//platform//**//bin`、`obj`（423 MB） | 当前可运行构建，`.gitignore` 已排除，一条命令可重建 |
+| `reports/*.md`、`docs/*` | 正式报告与规范 |
+| `E://WEN//WENAudioBus//platform` | 另一个仓库里的游离副本，**只读未动**（上轮已说明） |
+
+### 验收
+
+- Git 工作区：干净（`git status` 无输出）。
+- 清理后重建：`dotnet build` 成功；208 例测试全通过；`CatalogInspector diag` 正常。
+- 未删除任何用户数据、正式数据库、素材、工程文件或未提交代码。
+
+## 11. 下一步建议
 
 1. **与 Audio Bus 对接探测上报**（最高价值）：Audio Bus 已有隔离子进程宿主，
    在它加载插件后调 `ReportPluginProbe` 即可。预计一次对账就能让几十个插件从
