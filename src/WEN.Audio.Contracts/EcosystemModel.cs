@@ -160,10 +160,20 @@ public static class EcosystemRegistry
             ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             : new HashSet<string>(onlineApplicationIds, StringComparer.OrdinalIgnoreCase);
 
-        ProductRuntimeStatus StatusOf(string appId, ProductIntegrationState state) =>
-            state == ProductIntegrationState.PendingIntegration
+        // 运行状态只看"此刻连没连上"，集成状态是另一个轴（做到哪一步了）。
+        // 以前这里先判集成状态，导致一个已经连上来的产品被报成 PendingIntegration——
+        // 两个轴混用，读的人就无法区分"没做"和"做了但没开"。
+        ProductRuntimeStatus StatusOf(string appId, ProductIntegrationState state)
+        {
+            if (online.Contains(appId))
+            {
+                return ProductRuntimeStatus.Online;
+            }
+
+            return state == ProductIntegrationState.PendingIntegration
                 ? ProductRuntimeStatus.PendingIntegration
-                : online.Contains(appId) ? ProductRuntimeStatus.Online : ProductRuntimeStatus.Offline;
+                : ProductRuntimeStatus.Offline;
+        }
 
         return
         [
@@ -303,9 +313,9 @@ public static class EcosystemRegistry
             {
                 Name = "WEN Sound Designer",
                 ProductId = DesignerId,
-                Version = "0.0.0-planned",
+                Version = "2.0.0",
                 Kind = ApplicationKind.SoundDesigner,
-                Positioning = "智能声音设计 Agent（**尚未建库**，当前仅完成生态位预留登记）",
+                Positioning = "智能声音设计 Agent（已建库；读路径已接通，创作与任务路径仍在开发）",
                 Responsibilities =
                 [
                     "理解创作意图并分析场景与声音逻辑",
@@ -333,15 +343,20 @@ public static class EcosystemRegistry
                         IntegrationState = ProductIntegrationState.PendingIntegration,
                     },
                 ],
-                CallableInterfaces = ["[待接入] 尚无代码；预留读取 Platform GetToolCatalog / GetEcosystemSnapshot"],
+                CallableInterfaces =
+                [
+                    "JSON-RPC 只读：Ping / RegisterApplication / CheckCompatibility / "
+                    + "GetApplicationCapabilities / GetEcosystemSnapshot / GetToolCatalog / SearchAssets",
+                ],
                 DataStorageLocation = "待定（开发时确定；不直接修改 Cleaner / Library 内部库）",
                 Dependencies = ["独立启动；可选读取 Platform 说明书与 Library 资产"],
-                RuntimeStatus = ProductRuntimeStatus.PendingIntegration,
-                IntegrationState = ProductIntegrationState.PendingIntegration,
-                Compatibility = "规划目标：Windows x64 / Platform Protocol 1.4+",
+                RuntimeStatus = StatusOf(DesignerId, ProductIntegrationState.Integrated),
+                IntegrationState = ProductIntegrationState.Integrated,
+                Compatibility = "Windows x64 / Platform Protocol 1.4（读路径已验证；创作路径规划中）",
                 PermissionRequirements = ["Declaration: platform.capability.read"],
-                ErrorHandling = "规划：不可逆操作强制确认（交互规范在开发阶段确定）",
-                VersioningAndUpgrade = "生态位预留阶段，未完成真实集成",
+                ErrorHandling = "Platform 不可用时降级为纯本地模式；不可逆操作强制确认",
+                VersioningAndUpgrade = "已接通：握手、生态快照、能力说明书、素材拉取（只读）。" +
+                                      "未接通：任务协作、资产写入、时间线回传",
             },
 
             new ProductManifest
@@ -543,7 +558,7 @@ public static class EcosystemRegistry
             ExternalToolsByKind = byKind,
             Caveats =
             [
-                "WEN Sound Designer 尚无代码库，登记为 PendingIntegration；其能力条目全部为规划，未实现。",
+                "WEN Sound Designer 已建库并接通只读路径；其创作工作流（ExecuteSoundDesignWorkflow）仍为规划，未实现。",
                 "Platform 只提供说明书与事件，不中转各产品之间的高频业务调用。",
                 "外部工具数量来自最近一次扫描结果；未扫描时为 0，不代表机器上没有。",
             ],

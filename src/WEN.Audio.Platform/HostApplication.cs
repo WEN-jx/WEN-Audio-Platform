@@ -50,8 +50,10 @@ public sealed class HostApplication : IAsyncDisposable
         _registry = new ApplicationRegistry(_database);
         _dispatcher = new EventDispatcher(_database);
         _services = new PlatformServices(_database, _registry, _dispatcher);
-        _services.HostVersion = typeof(HostApplication).Assembly.GetName().Version?.ToString()
-                                ?? ProtocolVersions.Host;
+        // 单一来源：产品版本就是 ProtocolVersions.Host。
+        // 之前取程序集版本，导致注册时回报 1.4.0.0 而生态登记写 2.0.0——
+        // 同一个产品在两个地方有两个版本号，对接方无法判断哪个是真的。
+        _services.HostVersion = ProtocolVersions.Host;
         _taskManager = new TaskManager(_database, _dispatcher);
         _handler = new ProtocolHandler(_services, _registry, _taskManager, _dispatcher);
         _pipeServer = new PipeServer(PipeNames.V1, _handler, _log);

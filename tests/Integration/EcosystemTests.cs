@@ -52,10 +52,11 @@ public class EcosystemTests
         Assert.Equal(ProductIntegrationState.Integrated, cleaner.IntegrationState);
         Assert.Equal(ProductRuntimeStatus.Offline, cleaner.RuntimeStatus);
 
-        // Designer：登记了，但明确是"待接入"
+        // Designer：产品级已接入（能连、能读），但创作工作流仍是规划。
+        // 这两件事必须分开断言——混在一起就会把"没做"和"做了但没开"说成一样。
         var designer = Assert.Single(snapshot.Products, p => p.ProductId == EcosystemRegistry.DesignerId);
-        Assert.Equal(ProductIntegrationState.PendingIntegration, designer.IntegrationState);
-        Assert.Equal(ProductRuntimeStatus.PendingIntegration, designer.RuntimeStatus);
+        Assert.Equal(ProductIntegrationState.Integrated, designer.IntegrationState);
+        Assert.Equal(ProductRuntimeStatus.Offline, designer.RuntimeStatus);   // 本测试没注册它
         Assert.All(designer.Capabilities,
             c => Assert.Equal(ProductIntegrationState.PendingIntegration, c.IntegrationState));
 
