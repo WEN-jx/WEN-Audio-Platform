@@ -35,6 +35,7 @@ public sealed class CapabilityCatalog
             new Vst3Scanner(),
             new Vst2Scanner(),
             new SampleLibraryScanner(),
+            new MachineAudioAndDbScanner(),
             new LocalModelScanner(),
             new SdkScanner(),
             new PresetScanner(),
