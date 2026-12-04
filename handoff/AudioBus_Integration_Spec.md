@@ -1,7 +1,27 @@
-# WEN Audio Bus 接入 WEN Audio Platform 1.1 — 接入规范
+# WEN Audio Bus 接入 WEN Audio Platform — 接入规范（历史基线 1.1；现状见文首）
 
 > 对象：WEN Audio Bus ｜ Platform：1.1（additive，1.0 兼容）
 > 定位：Platform 提供身份、事件、任务、权限、版本；Audio Bus 是设备/会话/路由/快照的业务权威。
+
+---
+
+## 现状对照（2026-12-04，以代码为准）
+
+本文写于协议 1.1。以下是**已经变了**的部分，正文相应位置请对照阅读：
+
+1. **注册类型**：`Kind` 已从 `"Tool"`(6) 改为 `"AudioBus"`(7)。Host 按类型查找"谁是音频设备/会话权威"
+   时依赖这个值；填错会被 `ListApplications` 过滤掉。
+2. **协议版本**：客户端上报 `1.4`（本文写 1.1）。注册报文新增 `protocolVersion` 与
+   `capabilityDeclarations`，后者声明 `platform.capability.verify`。
+3. **方法白名单**：从 5 个增加到 **6 个**，新增 `ReportPluginProbe`。
+4. **新增：插件探测上报**。隔离试加载结束后上报 `(cid, name, load, audioProcessed, notes)`；
+   `load` 取值 `NotAttempted|Loaded|Failed|CrashedHost`。`Loaded` 会把该插件的 `host-load`
+   从 `Discovered` 提升到 `Invocable`。调用是 fire-and-forget，不阻塞音频与 UI 线程；
+   未声明 `platform.capability.verify` 会被 `CAPABILITY_DENIED(-32003)` 拒绝。
+5. **验收口径**：Stage 6 为 28 通过 / 0 失败 / 2 阻塞（阻塞项需先退出正在运行的产品实例）。
+
+完整基线见 `handoff/README.md`。
+
 
 ## 1. 职责边界
 

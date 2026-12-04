@@ -1,10 +1,30 @@
-# WEN Sound Library 接入 WEN Audio Platform 1.0 接入规范（Step 5）
+# WEN Sound Library 接入 WEN Audio Platform 接入规范（历史基线 1.0；现状见文首）
 
 > 对象：WEN Sound Library（未来首批接入方之一）｜ 版本：1.0.0 ｜ 状态：已冻结
 > 1.1 补充：Library 可继续只用 v1.0 资产 API；参与通用领域任务时增加
 > `CapabilityDeclaration("platform.task.initiate")` 与 `wen.audio.asset` 域声明。
 > 详见 `docs/Spec/universal-interface.md`。
 > 定位：Library 是**资产库的业务权威**（用户标签/收藏/描述/音效包），Platform 是**身份、事件、任务的基础设施**。
+
+---
+
+## 现状对照（2026-12-04，以代码为准）
+
+职责边界一节仍成立，但接入侧有四条新结论（都已在 Library 落地，提交 `63e9346`）：
+
+1. **内置 SDK 已升到 1.4**（本文写 1.0/1.1）。1.2 → 1.4 是纯增量：15 个源文件里只有 5 个有实质变化，
+   其余逐字相同，因此升级不需要改动既有调用代码。
+2. **声明 `platform.capability.read`**，否则读不到能力说明书（`GetToolCatalog` / `ListTools`）。
+3. **断线重连必须重新订阅**。网关重连会重建 `PlatformClient`，而订阅只挂在旧 client 上——
+   表现为"显示已连接、但再也收不到事件"，只能重启应用。要监听 `StateChanged` 回到 `Connected` 时重订阅。
+4. **未知事件类型不要"不 ACK"**。在存在序号缺口缓冲的前提下，不推进游标会让后续事件全部进缓冲，
+   整条同步停摆。正确做法：推进游标 + 计数 + 日志 + 状态区提示，并把"已知但刻意不消费"的类型
+   写成显式分支，让 default 只代表"真的不认识"。
+5. **哈希回填走 `AssetVersionCreated`**：`Version.ContentSnapshot` 为 `Computed` 时用 `Hash` 回填；
+   `AssetHashUpdated` 永远等不到。
+
+完整基线见 `handoff/README.md`。
+
 
 ## 1. 职责边界（宪法 2/5：先划界再动工）
 

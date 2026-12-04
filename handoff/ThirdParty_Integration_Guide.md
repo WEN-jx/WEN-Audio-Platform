@@ -1,8 +1,26 @@
-# 第三方接入 WEN Audio Platform 1.0 指南
+# 第三方接入 WEN Audio Platform 指南（历史基线 1.0；现状见文首）
 
 > 适用：AAX 插件、Pro Tools/DAW、剪映、任何第三方工具
 > 传输：Windows Named Pipe + JSON-RPC 2.0（不依赖 .NET 语言）
 > 参考实现：`tools/ThirdPartyClient`（最小第三方客户端）、`src/WEN.Audio.SDK`（.NET 参考 SDK）
+
+---
+
+## 现状对照（2026-12-04，以代码为准）
+
+本文写于协议 1.0。快速开始的流程仍然有效，但下面这些数字和内容已变：
+
+- **方法总数 47 个 Host 方法 + 1 个通知**（本文按 1.0 的规模写）。
+- **新增错误码**：`PLUGIN_PROBE_REJECTED(-32085)`、`PRODUCT_NOT_FOUND(-32086)`。
+- **新增只读生态方法**：`GetEcosystemSnapshot` / `ListProducts` / `GetProductManifest`，
+  注册即可读（不要求能力声明），只暴露自有产品登记与外部工具的**计数**，不暴露本机路径。
+- **文件身份（1.2/ADR-012）**：`BindAssetFile` / `MoveAssetFile` / `SetAssetFileState` /
+  `ListAssetFiles` / `GetAssetFileByPath`——重命名不再丢身份，第三方也应尽量按路径先
+  `GetAssetFileByPath` 认领已有身份，而不是自己造一个。
+- **两套能力并存**：枚举 `Capability` 与字符串 `platform.capability.*`，按「或」合并。
+
+完整基线见 `handoff/README.md`。
+
 
 ## 1. 快速开始（10 分钟接入）
 

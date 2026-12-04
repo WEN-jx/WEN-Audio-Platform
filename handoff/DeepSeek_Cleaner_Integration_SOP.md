@@ -1,8 +1,32 @@
-# WEN Sound Cleaner 接入 WEN Audio Platform 1.0 施工单（DeepSeek 施工单）
+# WEN Sound Cleaner 接入 WEN Audio Platform 施工单（历史基线 1.0；现状见文首）
 
 > 对象项目：`E:\WorkBuddy Ai\SoundCleaner\`（.NET 10.0.401 + WPF，Core 基线 680 单测 + 204 UI 测试）
 > 施工方：DeepSeek ｜ 依据：宪法、《数据模型规范》《事件协议规范》《任务交接协议规范》、Stage 0 只读实测
 > 原则：**不推倒重写**（宪法 3）；只做增量接入；现有 3 表 7 索引语义不变；Platform 测试不得写入真实库。
+
+---
+
+## 现状对照（2026-12-04，以代码为准）
+
+本单写于接入之前，其中**四处已被实现推翻**。照正文施工前必须先读这一节：
+
+1. **对象路径失效**：正文写 `E://WorkBuddy Ai\SoundCleaner\`，实际仓库在
+   `E://项目//WEN Sound Cleaner\src`（内层还有一层 `src/`）。
+2. **`FileAssetMap` 实际是两列**，不是 §1.1 写的一列：
+   `asset_id`（Cleaner 侧稳定身份，UUIDv7）与 `platform_asset_id`（Platform 返回的资产 ID，
+   未在 Platform 建资产时为 NULL，这是**正常状态**）。
+3. **迁移版本是 v3，不是 v2**；且**已去掉外键与 `ON DELETE CASCADE`**（§1.1 的 DDL 和 §3 的迁移脚本均已过期）。
+   理由：删库时 `Files` 会随 `Libraries` 级联删除，映射若跟着消失，重新添加同一目录会生成新
+   `asset_id`，Platform 侧看到"旧资产消失 + 新资产出现"。留下的孤儿映射是**有意保留**的
+   （`file_id` 自增不复用，不会串到别的文件）。
+4. **接入已完成且默认关闭**：生产链路（`PlatformGateway` / `FileAssetMapStore` / 任务循环）已装配，
+   `PlatformIntegrationOptions.Enabled` 默认 `false`，属灰度开关，不是未完成。
+5. **哈希不要等 `AssetHashUpdated`**：Platform 从不产生该事件（它连写回哈希的 API 都没有）。
+   Cleaner 侧应把哈希结果随 `CreateAssetVersion` 送出，或由消费方从 `AssetVersionCreated` 取。
+6. **测试基线**：现在是 Core 821 + UI 238，不是正文写的 680 + 204。
+
+完整基线见 `handoff/README.md`。
+
 
 ---
 
